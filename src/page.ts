@@ -3,6 +3,8 @@ import { BOARDS, MAX_UPLOAD_BYTES, PAPER, PICKUP_DATES, REPO } from "./config";
 export const wantsHtml = (accept: string | undefined) =>
   !!accept && /text\/html/i.test(accept) && !/application\/json/i.test(accept.split(",")[0] ?? "");
 
+const X_URL = "https://x.com/wetwarehq";
+
 const esc = (s: string) =>
   s.replace(/[&<>"']/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[ch]!);
 
@@ -15,24 +17,26 @@ export function docsPage(env: Env): string {
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#ffffff">
+<link rel="icon" href="/print/static/icon.png" type="image/png">
 <title>wetware print – NeurIPS 2026 Sydney poster printing</title>
 <meta name="description" content="Order an A0 NeurIPS poster over HTTP. ${env.PRICE_USDC} USDC via x402 or ${env.PRICE_AUD} AUD by PayID, collected at ICC Sydney.">
 <link rel="alternate" type="text/plain" href="${env.ORIGIN}/bot.txt">
 <link rel="alternate" type="application/json" href="${base}">
 <meta property="og:image" content="${base}/static/hero.jpg">
 <style>
-body{max-width:60rem;margin:0 auto;padding:1rem 1.25rem 3rem;color:#202122;font:16px/1.6 Georgia,"Linux Libertine","Times New Roman",serif}
+body{max-width:60rem;margin:0 auto;padding:1rem max(1rem,env(safe-area-inset-right)) 3rem max(1rem,env(safe-area-inset-left));-webkit-text-size-adjust:100%;color:#202122;font:16px/1.6 Georgia,"Linux Libertine","Times New Roman",serif}
 a{color:#36c;text-decoration:none}
 h1,h2{font-weight:400;border-bottom:1px solid #a2a9b1;line-height:1.3;margin:1.2em 0 .4em}
 h1{font-size:2rem;margin-top:.3em}h2{font-size:1.45rem}
 table{float:right;width:20rem;margin:0 0 1rem 1.5rem;border:1px solid #a2a9b1;background:#f8f9fa;font-size:.875rem;line-height:1.45;border-spacing:0;padding:.3rem}
 td{vertical-align:top;padding:.2rem .4rem}td:first-child{font-weight:700;white-space:nowrap}
 img{width:100%;height:auto;display:block}
-pre{font:.85rem/1.45 Menlo,Consolas,monospace;background:#f8f9fa;border:1px solid #eaecf0;padding:.6rem .8rem;overflow-x:auto}
-li{margin:.25rem 0}
+pre{font:.8rem/1.5 Menlo,Consolas,monospace;background:#f8f9fa;border:1px solid #eaecf0;padding:.6rem .8rem;white-space:pre-wrap;overflow-wrap:anywhere}
+ol{padding-left:1.4rem}li{margin:.4rem 0}
 p:last-child{clear:both;border-top:1px solid #a2a9b1;padding-top:.5rem;font-size:.8rem;color:#54595d}
-@media (max-width:720px){table{float:none;width:100%;margin:0 0 1rem}}
+@media (max-width:720px){body{font-size:17px}h1{font-size:1.75rem}table{float:none;width:100%;margin:0 0 1rem}td{padding:.35rem .4rem}img{max-width:14rem;margin:0 auto}td a{display:inline-block;padding:.15rem 0}}
 </style>
 </head>
 <body>
@@ -46,19 +50,25 @@ p:last-child{clear:both;border-top:1px solid #a2a9b1;padding-top:.5rem;font-size
 <tr><td>Workshop board</td><td>${ww} × ${wh} cm portrait: A1 fits</td></tr>
 <tr><td>Pickup</td><td>${esc(env.PICKUP)}, ${PICKUP_DATES[0]} to ${PICKUP_DATES[1]}</td></tr>
 <tr><td>Links</td><td><a href="${env.ORIGIN}/bot.txt">bot.txt</a> · <a href="${base}">offer JSON</a> · <a href="${REPO}">GitHub</a></td></tr>
+<tr><td>Inquiries</td><td>DM <a href="${X_URL}">@wetwarehq on X</a></td></tr>
 </table>
 <h2>Ordering</h2>
 <ol>
 <li><b>Upload</b> the PDF (max ${mb} MB), or link to one with an https URL.
-<pre>curl -X PUT ${base}/upload -H 'Content-Type: application/pdf' --data-binary @poster.pdf</pre></li>
+<pre>curl -X PUT ${base}/upload \\
+  -H 'Content-Type: application/pdf' \\
+  --data-binary @poster.pdf</pre></li>
 <li><b>Order</b> with your name, contact and the upload id. Posters that don't fit the board are refused before payment.
-<pre>curl -X POST ${base} -H 'Content-Type: application/json' \\
-  -d '{"name":"Ada Lovelace","contact":"ada@example.com","upload":"&lt;id&gt;"}'</pre></li>
+<pre>curl -X POST ${base} \\
+  -H 'Content-Type: application/json' \\
+  -d '{"name":"Ada Lovelace",
+       "contact":"ada@example.com",
+       "upload":"&lt;id&gt;"}'</pre></li>
 <li><b>Pay ${env.PRICE_USDC} USDC</b>: the reply is HTTP 402. Repeat the request with a signed x402 PAYMENT-SIGNATURE header. Raise your client's 1 USD default cap to ${env.PRICE_USDC} USD.</li>
 <li><b>Or pay ${env.PRICE_AUD} AUD</b>: send the same body to /print/payid, then pay PayID ${esc(env.PAYID)} with the order id as the reference.</li>
 <li><b>Collect</b>: check GET /print/&lt;id&gt;. When it says ready, the pickup note says when and where.</li>
 </ol>
-<p>Printed by hand in Sydney on business days. Not affiliated with the NeurIPS Foundation.</p>
+<p>Questions? DM <a href="${X_URL}">@wetwarehq on X</a>. Printed by hand in Sydney on business days. Not affiliated with the NeurIPS Foundation.</p>
 </body>
 </html>`;
 }

@@ -121,6 +121,7 @@ describe("docs page", () => {
     const body = await html.text();
     expect(body).toContain("50 USDC");
     expect(body).toContain("+61466686452");
+    expect(body).toContain("https://x.com/wetwarehq");
     for (const accept of [undefined, "*/*", "application/json", "application/json, text/html"]) {
       const res = await call("/print", accept ? { headers: { Accept: accept } } : {});
       expect(res.headers.get("content-type")).toMatch(/application\/json/);
