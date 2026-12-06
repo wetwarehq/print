@@ -22,7 +22,7 @@ export function docsPage(env: Env): string {
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#ffffff">
 <link rel="icon" href="/print/static/icon.png" type="image/png">
-<title>🦋 wetware print – NeurIPS 2026 Sydney poster printing</title>
+<title>print 🦋 – NeurIPS 2026 Sydney poster printing</title>
 <meta name="description" content="Order an A0 NeurIPS poster over HTTP. ${env.PRICE_USDC} USDC via x402 or ${env.PRICE_AUD} AUD by PayID, collected at ICC Sydney.">
 <link rel="alternate" type="text/plain" href="${env.ORIGIN}/bot.txt">
 <link rel="alternate" type="application/json" href="${base}">
@@ -36,6 +36,7 @@ table{float:right;width:20rem;margin:0 0 1rem 1.5rem;border:1px solid #a2a9b1;ba
 td{vertical-align:top;padding:.2rem .4rem}td:first-child{font-weight:700;white-space:nowrap}
 button{font:inherit;font-size:.95rem;padding:.45rem .9rem;border:1px solid #a2a9b1;border-radius:2px;background:#f8f9fa;color:#202122;cursor:pointer}
 img{width:100%;height:auto;display:block}
+h1 img{display:inline;width:.9em;height:.9em;vertical-align:-.05em}
 pre{font:.8rem/1.5 Menlo,Consolas,monospace;background:#f8f9fa;border:1px solid #eaecf0;padding:.6rem .8rem;white-space:pre-wrap;overflow-wrap:anywhere}
 ol{padding-left:1.4rem}li{margin:.4rem 0}
 p:last-child{clear:both;border-top:1px solid #a2a9b1;padding-top:.5rem;font-size:.8rem;color:#54595d}
@@ -43,8 +44,8 @@ p:last-child{clear:both;border-top:1px solid #a2a9b1;padding-top:.5rem;font-size
 </style>
 </head>
 <body>
-<h1>wetware print 🦋</h1>
-<p><b>wetware print</b> prints conference posters for <a href="https://neurips-sydney-2026.netlify.app/">NeurIPS 2026 Sydney</a>. You or your agent send a PDF and pay over HTTP. The poster is printed in Sydney and collected at ICC Sydney.</p>
+<h1>print <img src="/print/static/butterfly.svg" alt="🦋" width="32" height="32"></h1>
+<p><b>print</b> prints conference posters for <a href="https://neurips-sydney-2026.netlify.app/">NeurIPS 2026 Sydney</a>. You or your agent send a PDF and pay over HTTP. The poster is printed in Sydney and collected at ICC Sydney.</p>
 <p><button id="copy" type="button">Copy bot.txt</button> Paste the full agent instructions into your agent.</p>
 <script>
 const bot=${bot};
