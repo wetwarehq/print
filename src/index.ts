@@ -11,6 +11,7 @@ import { emailOperator, postDiscord, posterFile } from "./alert";
 import { sendOrderEmail, type EmailEvent } from "./email";
 import type { Order } from "./orders";
 import { newPassphrase, normalizePassphrase } from "./passphrase";
+import { createCheckout, verifyStripe } from "./stripe";
 import { checkPoster, InputError, parseOrder, startsWithPdf, uploadKey, type OrderInput } from "./validate";
 
 export { Orders } from "./orders";
@@ -56,7 +57,9 @@ function describe(o: Order, env: Env): string {
   const paid =
     o.payment.method === "x402"
       ? `${o.payment.amount} ${o.payment.currency} on ${o.payment.network} tx ${o.payment.transaction}`
-      : `${o.status === "awaiting_payment" ? "awaiting " : ""}${o.payment.amount} ${o.payment.currency} by PayID, reference ${o.id}`;
+      : o.payment.method === "stripe"
+        ? `${o.status === "awaiting_payment" ? "awaiting " : ""}${o.payment.amount} ${o.payment.currency.toUpperCase()} by card (Stripe)${o.payment.transaction ? ` ${o.payment.transaction}` : ""}`
+        : `${o.status === "awaiting_payment" ? "awaiting " : ""}${o.payment.amount} ${o.payment.currency} by PayID, reference ${o.id}`;
   return [
     `**New print order ${o.id}** (${o.status})`,
     `${o.size} ${o.orientation} ${o.paper}, ${o.track} track, pickup ${o.pickup_date ?? "asap"}`,
@@ -259,6 +262,60 @@ app.post("/print/payid", jsonLimit, validateOrder, async (c) => {
     },
     202,
   );
+});
+
+app.post("/print/checkout", jsonLimit, validateOrder, async (c) => {
+  if (!c.env.STRIPE_SECRET_KEY) return fail(c, 503, "card_unavailable", "card payment is not configured; use x402 or /print/payid");
+  const order = buildOrder(newId(), newPassphrase(), c.get("order"), "awaiting_payment", {
+    method: "stripe",
+    amount: c.env.STRIPE_PRICE,
+    currency: c.env.STRIPE_CURRENCY,
+  });
+  const session = await createCheckout(c.env, order);
+  order.payment.checkout_url = session.url;
+  await store(c.env).create(order);
+  alert(c, order, describe(order, c.env));
+  email(c, order, "created");
+  return c.json(
+    {
+      id: order.id,
+      status: order.status,
+      status_url: `${c.env.ORIGIN}/print/${order.id}`,
+      passphrase: order.passphrase,
+      checkout_url: session.url,
+      message: `Open checkout_url in a browser and pay ${order.payment.amount} ${order.payment.currency.toUpperCase()} by card. The link expires in 24 hours.`,
+    },
+    202,
+  );
+});
+
+app.post("/print/stripe/webhook", async (c) => {
+  const payload = await c.req.text();
+  if (!(await verifyStripe(payload, c.req.header("stripe-signature") ?? null, c.env.STRIPE_WEBHOOK_SECRET ?? ""))) {
+    return fail(c, 400, "bad_signature", "invalid Stripe signature");
+  }
+  const event = JSON.parse(payload) as {
+    type: string;
+    data: { object: { id: string; payment_status?: string; payment_intent?: string; metadata?: { order?: string } } };
+  };
+  const session = event.data.object;
+  const paid =
+    (event.type === "checkout.session.completed" && session.payment_status === "paid") ||
+    event.type === "checkout.session.async_payment_succeeded";
+  const id = session.metadata?.order;
+  if (!paid || !id) return c.json({ received: true });
+  const orders = store(c.env);
+  const current = await orders.get(id);
+  if (!current || current.payment.method !== "stripe" || current.status !== "awaiting_payment") return c.json({ received: true });
+  const updated = await orders.update(id, "awaiting_payment", {
+    status: "paid",
+    payment: { ...current.payment, transaction: session.payment_intent ?? session.id },
+  });
+  if (updated) {
+    alert(c, updated, `**Paid: print order ${updated.id}**\n${describe(updated, c.env).split("\n").slice(1).join("\n")}`);
+    email(c, updated, "paid");
+  }
+  return c.json({ received: true });
 });
 
 const admin: MiddlewareHandler<{ Bindings: Env; Variables: Vars }> = async (c, next) => {

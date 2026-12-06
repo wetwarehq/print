@@ -16,12 +16,13 @@ export interface Order {
   notes: string | null;
   poster: { upload: string } | { url: string };
   payment: {
-    method: "x402" | "payid";
+    method: "x402" | "payid" | "stripe";
     amount: string;
     currency: string;
     network?: string;
     transaction?: string;
     payer?: string;
+    checkout_url?: string;
   };
   pickup_note: string | null;
   passphrase?: string;

@@ -26,6 +26,8 @@
     "ORIGIN": "https://getwetware.xyz",
     "PRICE_USDC": "50",
     "PRICE_AUD": "75",
+    "STRIPE_PRICE": "50",
+    "STRIPE_CURRENCY": "usd",
     "PAY_TO_EVM": "0x88A177F34a005B25Cd52D76b1Cc1440E66069F9c",
     "PAY_TO_SVM": "CMh6Hc5koFPgoqh9zPqw9svfYKqyU1enyATdNXG4gbj5",
     "EVM_NETWORK": "eip155:8453",
@@ -36,6 +38,7 @@
     "DISCORD_CHANNEL_ID": "1578979746060959784",
     "EMAIL_FROM": "print@getwetware.xyz",
     "EMAIL_REPLY_TO": "hellowetware@gmail.com",
-    "OPERATOR_EMAIL": "hellowetware@gmail.com"
+    "OPERATOR_EMAIL": "hellowetware@gmail.com",
+    "OPERATOR": "Wetware"
   }
 }

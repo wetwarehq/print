@@ -11,6 +11,8 @@ export default defineConfig({
           PRINT_ADMIN_TOKEN: "test-admin",
           DISCORD_BOT_TOKEN: "test-discord",
           DISCORD_WEBHOOK_URL: "https://discord.com/api/webhooks/1/test",
+          STRIPE_SECRET_KEY: "sk_test_x",
+          STRIPE_WEBHOOK_SECRET: "whsec_test",
         },
       },
     }),

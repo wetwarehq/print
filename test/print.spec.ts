@@ -26,6 +26,7 @@ async function discordBody(req: Request) {
   };
 }
 const emails: any[] = [];
+const stripe: URLSearchParams[] = [];
 const ops: any[] = [];
 let botOk = true;
 const facilitator: { verify: unknown[]; settle: unknown[]; settleOk: boolean } = { verify: [], settle: [], settleOk: true };
@@ -36,6 +37,7 @@ beforeEach(() => {
   discord.length = 0;
   emails.length = 0;
   ops.length = 0;
+  stripe.length = 0;
   vi.spyOn(env.EMAIL, "send").mockImplementation(async (m: any) => {
     (m.to === "hellowetware@gmail.com" ? ops : emails).push(m);
     return { messageId: "m1" };
@@ -78,6 +80,11 @@ beforeEach(() => {
       }
       if (url.pathname === "/page.html") return new Response("<html>", { status: 200 });
       return new Response("nope", { status: 404 });
+    }
+    if (url.origin === "https://api.stripe.com") {
+      expect(req.headers.get("authorization")).toBe("Bearer sk_test_x");
+      stripe.push(new URLSearchParams(await req.text()));
+      return Response.json({ id: "cs_test_1", url: "https://checkout.stripe.com/c/pay/cs_test_1" });
     }
     if (url.hostname === "discord.com") {
       if (url.pathname === "/api/v10/channels/1578979746060959784/messages") {
@@ -336,5 +343,58 @@ describe("uploads", () => {
     expect(up.status).toBe(415);
     const res = await post("/print/payid", { name: "Ada", contact: "ada@example.com", upload: "aaaaaaaaaaaaaaaa" });
     expect(res.status).toBe(404);
+  });
+});
+
+async function stripeEvent(event: unknown, secret = "whsec_test") {
+  const payload = JSON.stringify(event);
+  const t = Math.floor(Date.now() / 1000);
+  const enc = new TextEncoder();
+  const key = await crypto.subtle.importKey("raw", enc.encode(secret), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  const sig = Array.from(new Uint8Array(await crypto.subtle.sign("HMAC", key, enc.encode(`${t}.${payload}`))), (b) =>
+    b.toString(16).padStart(2, "0"),
+  ).join("");
+  return call("/print/stripe/webhook", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "Stripe-Signature": `t=${t},v1=${sig}` },
+    body: payload,
+  });
+}
+
+describe("card order (Stripe Checkout)", () => {
+  it("returns a checkout link and is marked paid by the signed webhook", async () => {
+    const res = await call("/print/checkout", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(order()) });
+    expect(res.status).toBe(202);
+    const created = (await res.json()) as any;
+    expect(created.checkout_url).toBe("https://checkout.stripe.com/c/pay/cs_test_1");
+    expect(created.passphrase).toMatch(/^[a-z]+-[a-z]+-[a-z]+$/);
+    const form = stripe[0]!;
+    expect(form.get("line_items[0][price_data][unit_amount]")).toBe("5000");
+    expect(form.get("line_items[0][price_data][currency]")).toBe("usd");
+    expect(form.get("metadata[order]")).toBe(created.id);
+    expect(form.get("customer_email")).toBe("ada@example.com");
+    expect(emails[0].text).toContain("https://checkout.stripe.com/c/pay/cs_test_1");
+    expect(discord[0]!.body).toMatchObject({ content: expect.stringContaining("by card (Stripe)") });
+
+    const session = { id: "cs_test_1", payment_status: "paid", payment_intent: "pi_1", metadata: { order: created.id } };
+    expect((await stripeEvent({ type: "checkout.session.completed", data: { object: session } }, "whsec_wrong")).status).toBe(400);
+    expect((await call(`/print/${created.id}`).then((r) => r.json()) as any).status).toBe("awaiting_payment");
+
+    expect((await stripeEvent({ type: "checkout.session.completed", data: { object: session } })).status).toBe(200);
+    const paid = (await call(`/print/${created.id}`).then((r) => r.json())) as any;
+    expect(paid.status).toBe("paid");
+    expect(paid.payment.transaction).toBe("pi_1");
+    expect(emails.at(-1).subject).toContain("paid");
+    expect(discord.at(-1)!.body).toMatchObject({ content: expect.stringContaining(`Paid: print order ${created.id}`) });
+
+    const alerts = discord.length;
+    expect((await stripeEvent({ type: "checkout.session.completed", data: { object: session } })).status).toBe(200);
+    expect(discord.length).toBe(alerts);
+  });
+
+  it("validates before creating a checkout", async () => {
+    const res = await call("/print/checkout", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(order({ track: "workshop", size: "A0" })) });
+    expect(res.status).toBe(422);
+    expect(stripe).toHaveLength(0);
   });
 });

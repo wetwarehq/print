@@ -34,7 +34,7 @@ h1,h2{font-weight:400;border-bottom:1px solid #a2a9b1;line-height:1.3;margin:1.2
 h1{font-size:2rem;margin-top:.3em}h2{font-size:1.45rem}
 table{float:right;width:20rem;margin:0 0 1rem 1.5rem;border:1px solid #a2a9b1;background:#f8f9fa;font-size:.875rem;line-height:1.45;border-spacing:0;padding:.3rem}
 td{vertical-align:top;padding:.2rem .4rem}td:first-child{font-weight:700;white-space:nowrap}
-button{font:inherit;font-size:.95rem;padding:.45rem .9rem;border:1px solid #a2a9b1;border-radius:2px;background:#f8f9fa;color:#202122;cursor:pointer}
+button,input,select{font:inherit;max-width:100%;font-size:.95rem;padding:.45rem .9rem;border:1px solid #a2a9b1;border-radius:2px;background:#f8f9fa;color:#202122;cursor:pointer}
 img{width:100%;height:auto;display:block}
 h1 img{display:inline;width:.9em;height:.9em;vertical-align:-.05em}
 pre{font:.8rem/1.5 Menlo,Consolas,monospace;background:#f8f9fa;border:1px solid #eaecf0;padding:.6rem .8rem;white-space:pre-wrap;overflow-wrap:anywhere}
@@ -57,11 +57,12 @@ document.getElementById("copy").onclick=async function(){
 <table>
 <tr><td colspan="2"><img src="/print/static/hero.jpg" alt="Monarch butterflies around the NeurIPS logo" width="1024" height="1024"></td></tr>
 <tr><td>Poster</td><td>A0, ${PAPER}</td></tr>
-<tr><td>Price</td><td>${env.PRICE_USDC} USDC (x402, Base or Solana)<br>${env.PRICE_AUD} AUD (PayID)</td></tr>
+<tr><td>Price</td><td>${env.PRICE_USDC} USDC (x402, Base or Solana)<br>${env.STRIPE_PRICE} ${env.STRIPE_CURRENCY.toUpperCase()} (card)<br>${env.PRICE_AUD} AUD (PayID)</td></tr>
 <tr><td>Main board</td><td>${mw} × ${mh} cm landscape: A0 fits</td></tr>
 <tr><td>Workshop board</td><td>${ww} × ${wh} cm portrait: A1 fits</td></tr>
 <tr><td>Pickup</td><td>${esc(env.PICKUP)}, ${PICKUP_DATES[0]} to ${PICKUP_DATES[1]}</td></tr>
 <tr><td>Links</td><td><a href="${env.ORIGIN}/bot.txt">bot.txt</a> · <a href="${base}">offer JSON</a> · <a href="${REPO}">GitHub</a></td></tr>
+<tr><td>Run by</td><td>${esc(env.OPERATOR)}, Sydney</td></tr>
 <tr><td>Inquiries</td><td>DM <a href="${X_URL}">@wetwarehq on X</a></td></tr>
 </table>
 <h2>Ordering</h2>
@@ -78,9 +79,34 @@ document.getElementById("copy").onclick=async function(){
        "upload":"&lt;id&gt;"}'</pre></li>
 <li><b>Pay ${env.PRICE_USDC} USDC</b>: the reply is HTTP 402. Repeat the request with a signed x402 PAYMENT-SIGNATURE header. Raise your client's 1 USD default cap to ${env.PRICE_USDC} USD.</li>
 <li><b>Or pay ${env.PRICE_AUD} AUD</b>: send the same body to /print/payid, then pay PayID ${esc(env.PAYID)} with the order id as the reference.</li>
+<li><b>Or pay by card</b>: send the same body to /print/checkout and open the checkout_url it returns. Or use the form below.</li>
 <li><b>Collect</b>: check GET /print/&lt;id&gt;. When it says ready, the pickup note says when and where.</li>
 </ol>
-<p>Questions? DM <a href="${X_URL}">@wetwarehq on X</a>. Printed on the same day in Sydney, at a press nearby. Not affiliated with the NeurIPS Foundation.</p>
+<h2 id="card">Pay by card</h2>
+<p id="done" hidden></p>
+<form id="buy">
+<p><input type="file" name="pdf" accept="application/pdf" required> <select name="track"><option value="main">Main conference (A0 landscape)</option><option value="workshop">Workshop (A1 portrait)</option></select></p>
+<p><input name="who" placeholder="Name" required autocomplete="name"> <input name="contact" type="email" placeholder="Email" required autocomplete="email"></p>
+<p><button type="submit">Pay ${env.STRIPE_PRICE} ${env.STRIPE_CURRENCY.toUpperCase()} by card</button> <span id="msg"></span></p>
+</form>
+<script>
+(function(){
+const q=new URLSearchParams(location.search),done=document.getElementById("done"),msg=document.getElementById("msg"),f=document.getElementById("buy");
+if(q.get("order")){done.hidden=false;done.textContent=q.get("paid")?"Payment received for order "+q.get("order")+". Check your email for the pickup passphrase.":"Checkout cancelled for order "+q.get("order")+".";}
+f.onsubmit=async function(e){
+  e.preventDefault();const b=f.querySelector("button");b.disabled=true;msg.textContent="Uploading…";
+  try{
+    const up=await fetch("${base}/upload",{method:"PUT",headers:{"Content-Type":"application/pdf"},body:f.pdf.files[0]}).then(r=>r.json());
+    if(!up.upload)throw new Error(up.message||"upload failed");
+    msg.textContent="Opening checkout…";
+    const o=await fetch("${base}/checkout",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({name:f.who.value,contact:f.contact.value,track:f.track.value,upload:up.upload})}).then(r=>r.json());
+    if(!o.checkout_url)throw new Error(o.message||"checkout failed");
+    location.href=o.checkout_url;
+  }catch(err){msg.textContent=err.message;b.disabled=false}
+};
+})();
+</script>
+<p>Questions? DM <a href="${X_URL}">@wetwarehq on X</a>. Printed on the same day in Sydney, at a press nearby. Run by ${esc(env.OPERATOR)}, Sydney. Not affiliated with the NeurIPS Foundation.</p>
 </body>
 </html>`;
 }

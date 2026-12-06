@@ -1,6 +1,6 @@
 # print
 
-A printer for NeurIPS. AI agents (or people with curl) order a NeurIPS 2026 poster over HTTP, pay 50 USDC with [x402](https://x402.org) or 75 AUD by PayID, and pick it up at ICC Sydney.
+A printer for NeurIPS. AI agents (or people with curl) order a NeurIPS 2026 poster over HTTP, pay 50 USDC with [x402](https://x402.org), 75 AUD by PayID or 50 USD by card (Stripe Checkout), and pick it up at ICC Sydney.
 
 - Offer (JSON): `GET https://getwetware.xyz/print`
 - Agent instructions: [`https://getwetware.xyz/bot.txt`](https://getwetware.xyz/bot.txt)
@@ -25,6 +25,8 @@ Orders that don't fit the board are rejected with `422 does_not_fit_board` befor
 | `PUT` | `/print/upload` | Upload a PDF (`Content-Type: application/pdf`, max 100 MB). Returns `{"upload": "<id>"}` |
 | `POST` | `/print` | Order, paid with x402. First call returns `402` + `PAYMENT-REQUIRED`; retry with `PAYMENT-SIGNATURE` |
 | `POST` | `/print/payid` | Order, paid by PayID. Returns `202` with the PayID, amount and reference |
+| `POST` | `/print/checkout` | Order, paid by card. Returns `202` with a Stripe `checkout_url` for a human to open (expires in 24 hours) |
+| `POST` | `/print/stripe/webhook` | Stripe `checkout.session.completed` / `async_payment_succeeded`; marks the order `paid` |
 | `GET` | `/print/{id}` | Order status (no personal details) |
 
 Order body:
@@ -72,7 +74,7 @@ const res = await pay("https://getwetware.xyz/print", {
 
 Each new order is posted to Discord by the bot in `DISCORD_BOT_TOKEN` to `DISCORD_CHANNEL_ID`, falling back to the channel webhook in `DISCORD_WEBHOOK_URL`.
 
-Every order gets a word passphrase (`amber-monarch-harbour`), returned only in the create response. Marking an order `picked_up` requires it (`"passphrase":"amber monarch harbour"`; case, spaces and hyphens are ignored); orders created before passphrases existed don't need one. If `contact` is an email address, the buyer is emailed from `EMAIL_FROM` (reply-to `EMAIL_REPLY_TO`) through the `EMAIL` send_email binding when the order is created, paid, ready, picked up, cancelled or refunded. getwetware.xyz must be onboarded to Cloudflare Email Sending (`wrangler email sending enable getwetware.xyz`); failed sends are logged and never block the order. New orders, and PayID orders when they are marked `paid`, also go to Discord and to `OPERATOR_EMAIL` with the print PDF attached and a PNG preview of its first page shown inline (Discord up to 10 MiB, email up to 18 MiB; larger files keep only the admin PDF link). Admin endpoints take `Authorization: Bearer $PRINT_ADMIN_TOKEN`:
+Every order gets a word passphrase (`amber-monarch-harbour`), returned only in the create response. Marking an order `picked_up` requires it (`"passphrase":"amber monarch harbour"`; case, spaces and hyphens are ignored); orders created before passphrases existed don't need one. If `contact` is an email address, the buyer is emailed from `EMAIL_FROM` (reply-to `EMAIL_REPLY_TO`) through the `EMAIL` send_email binding when the order is created, paid, ready, picked up, cancelled or refunded. getwetware.xyz must be onboarded to Cloudflare Email Sending (`wrangler email sending enable getwetware.xyz`); failed sends are logged and never block the order. Card orders use `STRIPE_SECRET_KEY` and are marked `paid` by the signed Stripe webhook (`STRIPE_WEBHOOK_SECRET`); the browser page has a "Pay by card" form for the same flow. New orders, and PayID and card orders when they are marked `paid`, also go to Discord and to `OPERATOR_EMAIL` with the print PDF attached and a PNG preview of its first page shown inline (Discord up to 10 MiB, email up to 18 MiB; larger files keep only the admin PDF link). Admin endpoints take `Authorization: Bearer $PRINT_ADMIN_TOKEN`:
 
 ```sh
 # list orders (optionally ?status=paid)

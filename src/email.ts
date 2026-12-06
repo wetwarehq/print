@@ -20,7 +20,9 @@ export function orderEmail(o: Order, event: EmailEvent, env: Env): { subject: st
       o.status === "awaiting_payment"
         ? [
             `Order ${o.id} received – awaiting payment`,
-            `We have your order (${poster}).\n\nPay ${o.payment.amount} ${o.payment.currency} to PayID ${env.PAYID} with reference ${o.id}. We start printing once the transfer arrives.`,
+            o.payment.method === "stripe"
+              ? `We have your order (${poster}).\n\nPay ${o.payment.amount} ${o.payment.currency.toUpperCase()} by card: ${o.payment.checkout_url}\nThe link expires in 24 hours. We start printing once payment goes through.`
+              : `We have your order (${poster}).\n\nPay ${o.payment.amount} ${o.payment.currency} to PayID ${env.PAYID} with reference ${o.id}. We start printing once the transfer arrives.`,
           ]
         : [
             `Order ${o.id} paid – printing soon`,
