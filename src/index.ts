@@ -35,32 +35,26 @@ function publicOrder(o: Order) {
   return rest;
 }
 
-function discordRequest(env: Env, content: string): Request | null {
+// Post as the Discord bot; fall back to the channel webhook if the bot can't reach the channel.
+async function postDiscord(env: Env, content: string) {
   const body = JSON.stringify({ content: content.slice(0, 2000), allowed_mentions: { parse: [] } });
   const headers = { "Content-Type": "application/json" };
-  if (env.DISCORD_WEBHOOK_URL) {
-    return new Request(env.DISCORD_WEBHOOK_URL, { method: "POST", headers, body });
-  }
   if (env.DISCORD_BOT_TOKEN && env.DISCORD_CHANNEL_ID) {
-    return new Request(`https://discord.com/api/v10/channels/${env.DISCORD_CHANNEL_ID}/messages`, {
+    const res = await fetch(`https://discord.com/api/v10/channels/${env.DISCORD_CHANNEL_ID}/messages`, {
       method: "POST",
       headers: { ...headers, Authorization: `Bot ${env.DISCORD_BOT_TOKEN}` },
       body,
     });
+    if (res.ok) return;
+    console.error("discord bot post failed, using webhook", res.status, await res.text());
   }
-  return null;
+  if (!env.DISCORD_WEBHOOK_URL) return;
+  const res = await fetch(env.DISCORD_WEBHOOK_URL, { method: "POST", headers, body });
+  if (!res.ok) console.error("discord webhook post failed", res.status, await res.text());
 }
 
 function notify(c: C, content: string) {
-  const req = discordRequest(c.env, content);
-  if (!req) return;
-  c.executionCtx.waitUntil(
-    fetch(req)
-      .then(async (res) => {
-        if (!res.ok) console.error("discord notify failed", res.status, await res.text());
-      })
-      .catch((err) => console.error("discord notify failed", err)),
-  );
+  c.executionCtx.waitUntil(postDiscord(c.env, content).catch((err) => console.error("discord notify failed", err)));
 }
 
 function describe(o: Order, env: Env): string {

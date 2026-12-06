@@ -10,13 +10,15 @@ const ORIGIN = "https://getwetware.xyz";
 const PDF_URL = "https://posters.test/poster.pdf";
 const TX = "0x" + "ab".repeat(32);
 const account = privateKeyToAccount(("0x" + "11".repeat(32)) as `0x${string}`);
-const discord: unknown[] = [];
+const discord: { via: string; body: unknown }[] = [];
+let botOk = true;
 const facilitator: { verify: unknown[]; settle: unknown[]; settleOk: boolean } = { verify: [], settle: [], settleOk: true };
 
 const realFetch = globalThis.fetch;
 
 beforeEach(() => {
   discord.length = 0;
+  botOk = true;
   facilitator.verify.length = 0;
   facilitator.settle.length = 0;
   facilitator.settleOk = true;
@@ -52,8 +54,14 @@ beforeEach(() => {
       return new Response("nope", { status: 404 });
     }
     if (url.hostname === "discord.com") {
-      expect(url.pathname).toBe("/api/webhooks/1/test");
-      discord.push(await req.json());
+      if (url.pathname === "/api/v10/channels/1578979746060959784/messages") {
+        expect(req.headers.get("authorization")).toBe("Bot test-discord");
+        if (!botOk) return Response.json({ message: "Missing Access", code: 50001 }, { status: 403 });
+        discord.push({ via: "bot", body: await req.json() });
+      } else {
+        expect(url.pathname).toBe("/api/webhooks/1/test");
+        discord.push({ via: "webhook", body: await req.json() });
+      }
       return Response.json({ id: "1" });
     }
     return realFetch(input, init);
@@ -171,7 +179,15 @@ describe("x402 order", () => {
     expect(status.payment.transaction).toBe(TX);
     expect(status.contact).toBeUndefined();
     expect(discord).toHaveLength(1);
-    expect(JSON.stringify(discord[0])).toContain(created.id);
+    expect(discord[0]!.via).toBe("bot");
+    expect(JSON.stringify(discord[0]!.body)).toContain(created.id);
+  });
+
+  it("falls back to the webhook when the bot can't post", async () => {
+    botOk = false;
+    const res = await payAndOrder(order());
+    expect(res.status).toBe(201);
+    expect(discord.map((d) => d.via)).toEqual(["webhook"]);
   });
 
   it("does not store an order when settlement fails", async () => {
