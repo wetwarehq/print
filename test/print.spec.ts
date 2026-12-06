@@ -11,6 +11,7 @@ const PDF_URL = "https://posters.test/poster.pdf";
 const TX = "0x" + "ab".repeat(32);
 const account = privateKeyToAccount(("0x" + "11".repeat(32)) as `0x${string}`);
 const discord: { via: string; body: unknown }[] = [];
+const emails: any[] = [];
 let botOk = true;
 const facilitator: { verify: unknown[]; settle: unknown[]; settleOk: boolean } = { verify: [], settle: [], settleOk: true };
 
@@ -18,6 +19,11 @@ const realFetch = globalThis.fetch;
 
 beforeEach(() => {
   discord.length = 0;
+  emails.length = 0;
+  vi.spyOn(env.EMAIL, "send").mockImplementation(async (m: any) => {
+    emails.push(m);
+    return { messageId: "m1" };
+  });
   botOk = true;
   facilitator.verify.length = 0;
   facilitator.settle.length = 0;
@@ -172,7 +178,11 @@ describe("x402 order", () => {
     expect(res.headers.get("payment-response")).toBeTruthy();
     const created = (await res.json()) as any;
     expect(created.status).toBe("paid");
+    expect(created.passphrase).toMatch(/^[a-z]+-[a-z]+-[a-z]+$/);
     expect(facilitator.settle).toHaveLength(1);
+    expect(emails).toHaveLength(1);
+    expect(emails[0].subject).toContain(`${created.id} paid`);
+    expect(emails[0].text).toContain(created.passphrase);
 
     const status = (await (await call(`/print/${created.id}`)).json()) as any;
     expect(status.status).toBe("paid");
@@ -213,12 +223,45 @@ describe("PayID order and admin flow", () => {
     const skip = await post(`/print/${created.id}/status`, { status: "ready" }, admin);
     expect(skip.status).toBe(409);
 
-    for (const status of ["paid", "ready", "picked_up"]) {
+    expect(created.passphrase).toMatch(/^[a-z]+-[a-z]+-[a-z]+$/);
+    for (const status of ["paid", "ready"]) {
       const r = await post(`/print/${created.id}/status`, { status, pickup_note: "ICC level 1 foyer, 9am" }, admin);
       expect(r.status).toBe(200);
     }
+    const noPhrase = await post(`/print/${created.id}/status`, { status: "picked_up" }, admin);
+    expect(noPhrase.status).toBe(403);
+    const wrong = await post(`/print/${created.id}/status`, { status: "picked_up", passphrase: "wrong-words-here" }, admin);
+    expect(((await wrong.json()) as any).error).toBe("passphrase_mismatch");
+    const spoken = created.passphrase.toUpperCase().replace(/-/g, " ");
+    const done = await post(`/print/${created.id}/status`, { status: "picked_up", passphrase: spoken }, admin);
+    expect(done.status).toBe(200);
     const final = (await (await call(`/print/${created.id}`)).json()) as any;
     expect(final).toMatchObject({ status: "picked_up", size: "A1", orientation: "portrait", pickup_note: "ICC level 1 foyer, 9am" });
+    expect(final.passphrase).toBeUndefined();
+
+    expect(emails.map((m) => m.subject)).toEqual([
+      `print 🦋 · Order ${created.id} received – awaiting payment`,
+      `print 🦋 · Order ${created.id} paid – printing soon`,
+      `print 🦋 · Order ${created.id} ready for pickup at ICC Sydney`,
+      `print 🦋 · Order ${created.id} collected`,
+    ]);
+    expect(emails[0]).toMatchObject({
+      to: { email: "ada@example.com", name: "Ada Lovelace" },
+      from: { email: "print@getwetware.xyz" },
+      replyTo: "hellowetware@gmail.com",
+    });
+    expect(emails[0].text).toContain(`reference ${created.id}`);
+    expect(emails[0].text).toContain(created.passphrase);
+    expect(emails[2].text).toContain("ICC level 1 foyer, 9am");
+    expect(emails[3].text).not.toContain(created.passphrase);
+  });
+
+  it("does not email non-email contacts and survives send failures", async () => {
+    const res = await post("/print/payid", order({ contact: "@ada on X" }));
+    expect(res.status).toBe(202);
+    expect(emails).toHaveLength(0);
+    vi.mocked(env.EMAIL.send).mockRejectedValue(Object.assign(new Error("not onboarded"), { code: "E_SENDER_DOMAIN_NOT_AVAILABLE" }));
+    expect((await post("/print/payid", order())).status).toBe(202);
   });
 });
 

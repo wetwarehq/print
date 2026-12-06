@@ -34,6 +34,7 @@ export function offer(env: Env) {
       pickup: env.PICKUP,
       pickup_dates: PICKUP_DATES,
       note: "Printed locally in Sydney on business days. GET the order to see when and where to collect it.",
+      passphrase: "Each order gets a word passphrase (e.g. amber-monarch-harbour), returned once when the order is created and emailed to an email contact. Give it at pickup; it is never shown by GET.",
     },
     endpoints: {
       upload: { method: "PUT", url: `${base}/upload`, content_type: "application/pdf", max_bytes: MAX_UPLOAD_BYTES },
@@ -43,7 +44,7 @@ export function offer(env: Env) {
     },
     order_schema: {
       name: "string, required: name on the order",
-      contact: "string, required: email, phone or handle for pickup",
+      contact: "string, required: email, phone or handle for pickup. An email address gets order updates and the pickup passphrase by email",
       pdf: "https URL of the poster PDF (or use upload)",
       upload: "upload id from PUT /print/upload (or use pdf)",
       track: `one of ${Object.keys(BOARDS).join(", ")}; default main`,
@@ -112,11 +113,19 @@ Validation errors (400/404/413/415/422) are returned before any payment is reque
 ## 2b. Or pay by PayID (AUD)
 
 POST ${base}/payid with the same JSON body.
--> HTTP 202 {"id":"...","status":"awaiting_payment","payid":{"payid":"${env.PAYID}","amount":"${env.PRICE_AUD}","reference":"<id>"}}
+-> HTTP 202 {"id":"...","status":"awaiting_payment","passphrase":"amber-monarch-harbour","payid":{"payid":"${env.PAYID}","amount":"${env.PRICE_AUD}","reference":"<id>"}}
 Pay ${env.PRICE_AUD} AUD to PayID ${env.PAYID} with the order id as the reference.
 The order moves to "paid" once the operator sees the transfer.
 
-## 3. Track the order
+## 3. Pickup passphrase and email
+
+Every order gets a word passphrase like "amber-monarch-harbour". It is in the
+201/202 order response, and is never shown again by GET. Save it: the buyer says
+it at pickup and the poster is only handed over when it matches.
+If "contact" is an email address, it also gets the passphrase and status emails
+(received, paid, ready for pickup, collected) from print@getwetware.xyz.
+
+## 4. Track the order
 
 GET ${base}/<id>
 Statuses: ${STATUSES.join(" -> ")}

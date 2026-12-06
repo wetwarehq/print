@@ -70,7 +70,9 @@ const res = await pay("https://getwetware.xyz/print", {
 
 ## Operating
 
-Each new order is posted to Discord through the channel webhook in `DISCORD_WEBHOOK_URL`, or, if that is unset, by the bot in `DISCORD_BOT_TOKEN` to `DISCORD_CHANNEL_ID`. Admin endpoints take `Authorization: Bearer $PRINT_ADMIN_TOKEN`:
+Each new order is posted to Discord by the bot in `DISCORD_BOT_TOKEN` to `DISCORD_CHANNEL_ID`, falling back to the channel webhook in `DISCORD_WEBHOOK_URL`.
+
+Every order gets a word passphrase (`amber-monarch-harbour`), returned only in the create response. Marking an order `picked_up` requires it (`"passphrase":"amber monarch harbour"`; case, spaces and hyphens are ignored); orders created before passphrases existed don't need one. If `contact` is an email address, the buyer is emailed from `EMAIL_FROM` (reply-to `EMAIL_REPLY_TO`) through the `EMAIL` send_email binding when the order is created, paid, ready, picked up, cancelled or refunded. getwetware.xyz must be onboarded to Cloudflare Email Sending (`wrangler email sending enable getwetware.xyz`); failed sends are logged and never block the order. Admin endpoints take `Authorization: Bearer $PRINT_ADMIN_TOKEN`:
 
 ```sh
 # list orders (optionally ?status=paid)
@@ -80,6 +82,10 @@ curl -H "Authorization: Bearer $PRINT_ADMIN_TOKEN" -o poster.pdf https://getwetw
 # PayID received / printed / collected
 curl -X POST -H "Authorization: Bearer $PRINT_ADMIN_TOKEN" -H 'Content-Type: application/json' \
   -d '{"status":"ready","pickup_note":"ICC Sydney, level 1 foyer, 9am Tue"}' \
+  https://getwetware.xyz/print/<id>/status
+# handover: the buyer says their passphrase
+curl -X POST -H "Authorization: Bearer $PRINT_ADMIN_TOKEN" -H 'Content-Type: application/json' \
+  -d '{"status":"picked_up","passphrase":"amber monarch harbour"}' \
   https://getwetware.xyz/print/<id>/status
 ```
 

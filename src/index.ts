@@ -7,12 +7,14 @@ import { paymentMiddleware, x402ResourceServer } from "@x402/hono";
 import { MAX_JSON_BYTES, MAX_UPLOAD_BYTES, PAPER, STATUSES, TRANSITIONS, type Status } from "./config";
 import { botTxt, offer } from "./docs";
 import { docsPage, wantsHtml } from "./page";
+import { sendOrderEmail, type EmailEvent } from "./email";
 import type { Order } from "./orders";
+import { newPassphrase, normalizePassphrase } from "./passphrase";
 import { checkPoster, InputError, parseOrder, startsWithPdf, uploadKey, type OrderInput } from "./validate";
 
 export { Orders } from "./orders";
 
-type Vars = { order: OrderInput; orderId: string };
+type Vars = { order: OrderInput; orderId: string; passphrase: string };
 type C = Context<{ Bindings: Env; Variables: Vars }>;
 
 const app = new Hono<{ Bindings: Env; Variables: Vars }>();
@@ -31,7 +33,7 @@ function newId(): string {
 const clientIp = (c: C) => c.req.header("cf-connecting-ip") ?? "unknown";
 
 function publicOrder(o: Order) {
-  const { name: _name, contact: _contact, ...rest } = o;
+  const { name: _name, contact: _contact, passphrase: _passphrase, ...rest } = o;
   return rest;
 }
 
@@ -57,6 +59,10 @@ function notify(c: C, content: string) {
   c.executionCtx.waitUntil(postDiscord(c.env, content).catch((err) => console.error("discord notify failed", err)));
 }
 
+function email(c: C, o: Order, event: EmailEvent) {
+  c.executionCtx.waitUntil(sendOrderEmail(c.env, o, event));
+}
+
 function describe(o: Order, env: Env): string {
   const poster = "upload" in o.poster ? `${env.ORIGIN}/print/admin/orders/${o.id}/pdf` : o.poster.url;
   const paid =
@@ -75,9 +81,9 @@ function describe(o: Order, env: Env): string {
     .join("\n");
 }
 
-function buildOrder(id: string, input: OrderInput, status: Status, payment: Order["payment"]): Order {
+function buildOrder(id: string, passphrase: string, input: OrderInput, status: Status, payment: Order["payment"]): Order {
   const now = new Date().toISOString();
-  return { id, status, created: now, updated: now, ...input, paper: PAPER, payment, pickup_note: null };
+  return { id, status, created: now, updated: now, ...input, paper: PAPER, payment, pickup_note: null, passphrase };
 }
 
 app.onError((err, c) => {
@@ -203,11 +209,12 @@ app.post(
   validateOrder,
   async (c, next) => {
     c.set("orderId", newId());
+    c.set("passphrase", newPassphrase());
     await next();
     if (c.res.status !== 201) return;
     const settled = decodePaymentResponse(c.res.headers.get("payment-response"));
     if (!settled?.transaction) return;
-    const order = buildOrder(c.get("orderId"), c.get("order"), "paid", {
+    const order = buildOrder(c.get("orderId"), c.get("passphrase"), c.get("order"), "paid", {
       method: "x402",
       amount: c.env.PRICE_USDC,
       currency: "USDC",
@@ -222,6 +229,7 @@ app.post(
       throw err;
     }
     notify(c, describe(order, c.env));
+    email(c, order, "created");
   },
   (c, next) => x402(c.env)(c, next),
   (c) => {
@@ -232,6 +240,7 @@ app.post(
         id,
         status: "paid",
         status_url: `${c.env.ORIGIN}/print/${id}`,
+        passphrase: c.get("passphrase"),
         ...input,
         paper: PAPER,
         pickup: c.env.PICKUP,
@@ -243,18 +252,20 @@ app.post(
 );
 
 app.post("/print/payid", jsonLimit, validateOrder, async (c) => {
-  const order = buildOrder(newId(), c.get("order"), "awaiting_payment", {
+  const order = buildOrder(newId(), newPassphrase(), c.get("order"), "awaiting_payment", {
     method: "payid",
     amount: c.env.PRICE_AUD,
     currency: "AUD",
   });
   await store(c.env).create(order);
   notify(c, describe(order, c.env));
+  email(c, order, "created");
   return c.json(
     {
       id: order.id,
       status: order.status,
       status_url: `${c.env.ORIGIN}/print/${order.id}`,
+      passphrase: order.passphrase,
       payid: { payid: c.env.PAYID, amount: c.env.PRICE_AUD, currency: "AUD", reference: order.id },
       message: `Pay ${c.env.PRICE_AUD} AUD to PayID ${c.env.PAYID} with reference ${order.id}.`,
     },
@@ -296,7 +307,7 @@ app.get("/print/admin/orders/:id/pdf", admin, async (c) => {
 });
 
 app.post("/print/:id/status", admin, jsonLimit, async (c) => {
-  const body = (await c.req.json().catch(() => null)) as { status?: string; pickup_note?: string } | null;
+  const body = (await c.req.json().catch(() => null)) as { status?: string; pickup_note?: string; passphrase?: string } | null;
   const next = body?.status as Status | undefined;
   if (!next || !STATUSES.includes(next)) return fail(c, 400, "invalid_field", `status must be one of ${STATUSES.join(", ")}`);
   const pickupNote = typeof body?.pickup_note === "string" ? body.pickup_note.slice(0, 500) : undefined;
@@ -306,11 +317,18 @@ app.post("/print/:id/status", admin, jsonLimit, async (c) => {
   if (!TRANSITIONS[current.status].includes(next)) {
     return fail(c, 409, "invalid_transition", `cannot move from ${current.status} to ${next}`);
   }
+  if (next === "picked_up" && current.passphrase) {
+    const given = typeof body?.passphrase === "string" ? normalizePassphrase(body.passphrase) : "";
+    if (given !== current.passphrase) {
+      return fail(c, 403, "passphrase_mismatch", "picked_up needs the buyer's pickup passphrase");
+    }
+  }
   const updated = await orders.update(current.id, current.status, {
     status: next,
     ...(pickupNote !== undefined ? { pickup_note: pickupNote } : {}),
   });
   if (!updated) return fail(c, 409, "conflict", "order changed, retry");
+  if (next !== "printing") email(c, updated, next as EmailEvent);
   return c.json(updated);
 });
 

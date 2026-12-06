@@ -24,6 +24,7 @@ export interface Order {
     payer?: string;
   };
   pickup_note: string | null;
+  passphrase?: string;
 }
 
 export class Orders extends DurableObject<Env> {
