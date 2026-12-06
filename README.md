@@ -70,7 +70,7 @@ const res = await pay("https://getwetware.xyz/print", {
 
 ## Operating
 
-Each new order is posted to the Discord channel in `DISCORD_CHANNEL_ID` by the bot in `DISCORD_BOT_TOKEN`. Admin endpoints take `Authorization: Bearer $PRINT_ADMIN_TOKEN`:
+Each new order is posted to Discord through the channel webhook in `DISCORD_WEBHOOK_URL`, or, if that is unset, by the bot in `DISCORD_BOT_TOKEN` to `DISCORD_CHANNEL_ID`. Admin endpoints take `Authorization: Bearer $PRINT_ADMIN_TOKEN`:
 
 ```sh
 # list orders (optionally ?status=paid)
@@ -98,4 +98,4 @@ pnpm dev
 pnpm deploy    # needs CLOUDFLARE_API_TOKEN with Workers, routes and R2 edit
 ```
 
-Prices, receiving addresses, networks and the facilitator are `vars` in `wrangler.jsonc`. Secrets: `PRINT_ADMIN_TOKEN`, `DISCORD_BOT_TOKEN` (`wrangler secret put`).
+Prices, receiving addresses, networks and the facilitator are `vars` in `wrangler.jsonc`. Secrets: `PRINT_ADMIN_TOKEN`, `DISCORD_WEBHOOK_URL` or `DISCORD_BOT_TOKEN` (`wrangler secret put`).

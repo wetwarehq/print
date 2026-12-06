@@ -34,15 +34,27 @@ function publicOrder(o: Order) {
   return rest;
 }
 
-function notify(c: C, content: string) {
-  const { DISCORD_BOT_TOKEN: token, DISCORD_CHANNEL_ID: channel } = c.env;
-  if (!token || !channel) return;
-  c.executionCtx.waitUntil(
-    fetch(`https://discord.com/api/v10/channels/${channel}/messages`, {
+function discordRequest(env: Env, content: string): Request | null {
+  const body = JSON.stringify({ content: content.slice(0, 2000), allowed_mentions: { parse: [] } });
+  const headers = { "Content-Type": "application/json" };
+  if (env.DISCORD_WEBHOOK_URL) {
+    return new Request(env.DISCORD_WEBHOOK_URL, { method: "POST", headers, body });
+  }
+  if (env.DISCORD_BOT_TOKEN && env.DISCORD_CHANNEL_ID) {
+    return new Request(`https://discord.com/api/v10/channels/${env.DISCORD_CHANNEL_ID}/messages`, {
       method: "POST",
-      headers: { Authorization: `Bot ${token}`, "Content-Type": "application/json" },
-      body: JSON.stringify({ content: content.slice(0, 2000), allowed_mentions: { parse: [] } }),
-    })
+      headers: { ...headers, Authorization: `Bot ${env.DISCORD_BOT_TOKEN}` },
+      body,
+    });
+  }
+  return null;
+}
+
+function notify(c: C, content: string) {
+  const req = discordRequest(c.env, content);
+  if (!req) return;
+  c.executionCtx.waitUntil(
+    fetch(req)
       .then(async (res) => {
         if (!res.ok) console.error("discord notify failed", res.status, await res.text());
       })

@@ -52,6 +52,7 @@ beforeEach(() => {
       return new Response("nope", { status: 404 });
     }
     if (url.hostname === "discord.com") {
+      expect(url.pathname).toBe("/api/webhooks/1/test");
       discord.push(await req.json());
       return Response.json({ id: "1" });
     }
