@@ -12,6 +12,8 @@
     "monitor:types": "cd monitor && wrangler types"
   },
   "dependencies": {
+    "@cf-wasm/png": "0.4.0",
+    "@embedpdf/pdfium": "2.15.1",
     "@x402/core": "~2.33.0",
     "@x402/evm": "~2.33.0",
     "@x402/extensions": "~2.33.0",

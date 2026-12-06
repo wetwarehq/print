@@ -5,18 +5,25 @@ import { ExactEvmScheme } from "@x402/evm/exact/client";
 import { privateKeyToAccount } from "viem/accounts";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import worker from "../src";
+import { tinyPdf } from "./fixtures";
 
 const ORIGIN = "https://getwetware.xyz";
 const PDF_URL = "https://posters.test/poster.pdf";
 const TX = "0x" + "ab".repeat(32);
 const account = privateKeyToAccount(("0x" + "11".repeat(32)) as `0x${string}`);
-const discord: { via: string; body: unknown; file?: { name: string; text: string } }[] = [];
+const discord: { via: string; body: unknown; file?: { name: string; text: string }; preview?: string }[] = [];
 
 async function discordBody(req: Request) {
   if (!req.headers.get("content-type")?.startsWith("multipart/form-data")) return { body: await req.json() };
   const form = await req.formData();
-  const file = form.get("files[0]") as File;
-  return { body: JSON.parse(form.get("payload_json") as string), file: { name: file.name, text: await file.text() } };
+  const files = [0, 1].map((i) => form.get(`files[${i}]`) as File | null).filter((f): f is File => !!f);
+  const pdf = files.find((f) => f.type === "application/pdf");
+  const png = files.find((f) => f.type === "image/png");
+  return {
+    body: JSON.parse(form.get("payload_json") as string),
+    ...(pdf ? { file: { name: pdf.name, text: await pdf.text() } } : {}),
+    ...(png ? { preview: png.name } : {}),
+  };
 }
 const emails: any[] = [];
 const ops: any[] = [];
@@ -296,7 +303,8 @@ describe("PayID order and admin flow", () => {
 
 describe("uploads", () => {
   it("stores a PDF and accepts it as the poster", async () => {
-    const pdf = new TextEncoder().encode("%PDF-1.7\n%test\n");
+    const pdf = tinyPdf();
+    const pdfText = new TextDecoder().decode(pdf);
     const up = await call("/print/upload", {
       method: "PUT",
       headers: { "Content-Type": "application/pdf", "Content-Length": String(pdf.length) },
@@ -309,9 +317,13 @@ describe("uploads", () => {
     const { id } = (await res.json()) as any;
     const file = await call(`/print/admin/orders/${id}/pdf`, { headers: admin });
     expect(file.headers.get("content-type")).toBe("application/pdf");
-    expect(await file.text()).toBe("%PDF-1.7\n%test\n");
-    expect(discord.at(-1)!.file).toEqual({ name: `${id}.pdf`, text: "%PDF-1.7\n%test\n" });
-    expect(new TextDecoder().decode(ops.at(-1).attachments[0].content)).toBe("%PDF-1.7\n%test\n");
+    expect(await file.text()).toBe(pdfText);
+    expect(discord.at(-1)).toMatchObject({ file: { name: `${id}.pdf`, text: pdfText }, preview: `${id}.png` });
+    const [att, inline] = ops.at(-1).attachments;
+    expect(new TextDecoder().decode(att.content)).toBe(pdfText);
+    expect(inline).toMatchObject({ filename: `${id}.png`, type: "image/png", disposition: "inline", contentId: "preview" });
+    expect(Array.from(inline.content.slice(1, 4))).toEqual([80, 78, 71]);
+    expect(ops.at(-1).html).toContain('src="cid:preview"');
   });
 
   it("rejects non-PDF uploads and unknown upload ids", async () => {

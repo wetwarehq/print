@@ -1,12 +1,22 @@
 import { isEmail, toHtml } from "./email";
 import type { Order } from "./orders";
+import { renderPreview } from "./preview";
 import { uploadKey } from "./validate";
 
 // Discord rejects files over 10 MiB on unboosted servers; Email Sending caps a message at 25 MiB after base64.
 export const DISCORD_FILE_BYTES = 10 * 1024 * 1024;
 export const EMAIL_FILE_BYTES = 18 * 1024 * 1024;
 
-export type PosterFile = { name: string; bytes: Uint8Array };
+export type PosterFile = { name: string; bytes: Uint8Array; preview?: Uint8Array | null };
+
+async function withPreview(file: PosterFile, id: string): Promise<PosterFile> {
+  try {
+    file.preview = await renderPreview(file.bytes);
+  } catch (err) {
+    console.error("poster preview failed", id, err instanceof Error ? err.message : String(err));
+  }
+  return file;
+}
 
 async function readCapped(body: ReadableStream<Uint8Array>, max: number): Promise<Uint8Array | null> {
   const reader = body.getReader();
@@ -41,7 +51,7 @@ export async function posterFile(env: Env, o: Order, max = EMAIL_FILE_BYTES): Pr
         await obj.body.cancel();
         return null;
       }
-      return { name, bytes: new Uint8Array(await obj.arrayBuffer()) };
+      return withPreview({ name, bytes: new Uint8Array(await obj.arrayBuffer()) }, o.id);
     }
     const res = await fetch(o.poster.url, { redirect: "follow" });
     if (!res.ok || !res.body || Number(res.headers.get("content-length") ?? 0) > max) {
@@ -49,7 +59,7 @@ export async function posterFile(env: Env, o: Order, max = EMAIL_FILE_BYTES): Pr
       return null;
     }
     const bytes = await readCapped(res.body, max);
-    return bytes && { name, bytes };
+    return bytes && withPreview({ name, bytes }, o.id);
   } catch (err) {
     console.error("poster fetch for alert failed", o.id, err instanceof Error ? err.message : String(err));
     return null;
@@ -60,10 +70,13 @@ export async function posterFile(env: Env, o: Order, max = EMAIL_FILE_BYTES): Pr
 export async function postDiscord(env: Env, content: string, file?: PosterFile | null): Promise<void> {
   const payload = { content: content.slice(0, 2000), allowed_mentions: { parse: [] as string[] } };
   const body = () => {
-    if (!file || file.bytes.byteLength > DISCORD_FILE_BYTES) return JSON.stringify(payload);
+    const files: { name: string; bytes: Uint8Array; type: string }[] = [];
+    if (file?.preview) files.push({ name: file.name.replace(/\.pdf$/, ".png"), bytes: file.preview, type: "image/png" });
+    if (file && file.bytes.byteLength <= DISCORD_FILE_BYTES) files.push({ name: file.name, bytes: file.bytes, type: "application/pdf" });
+    if (!files.length) return JSON.stringify(payload);
     const form = new FormData();
-    form.append("payload_json", JSON.stringify({ ...payload, attachments: [{ id: 0, filename: file.name }] }));
-    form.append("files[0]", new Blob([file.bytes], { type: "application/pdf" }), file.name);
+    form.append("payload_json", JSON.stringify({ ...payload, attachments: files.map((f, id) => ({ id, filename: f.name })) }));
+    files.forEach((f, i) => form.append(`files[${i}]`, new Blob([f.bytes], { type: f.type }), f.name));
     return form;
   };
   const json = typeof body() === "string" ? { "Content-Type": "application/json" } : undefined;
@@ -91,8 +104,15 @@ export async function emailOperator(env: Env, o: Order, content: string, file?: 
       from: { email: env.EMAIL_FROM, name: "print 🦋" },
       subject: `print 🦋 · ${o.status === "paid" ? "Print" : "New order, awaiting payment"}: ${o.id} (${o.size} ${o.orientation})`,
       text,
-      html: toHtml(text),
-      attachments: file ? [{ content: file.bytes, filename: file.name, type: "application/pdf", disposition: "attachment" }] : undefined,
+      html: toHtml(text) + (file?.preview ? `<p><img src="cid:preview" alt="Poster preview" style="max-width:100%;border:1px solid #a2a9b1"></p>` : ""),
+      attachments: file
+        ? [
+            { content: file.bytes, filename: file.name, type: "application/pdf", disposition: "attachment" as const },
+            ...(file.preview
+              ? [{ content: file.preview, filename: file.name.replace(/\.pdf$/, ".png"), type: "image/png", disposition: "inline" as const, contentId: "preview" }]
+              : []),
+          ]
+        : undefined,
     });
   } catch (err) {
     const code = err instanceof Error && "code" in err ? (err as { code: unknown }).code : undefined;
