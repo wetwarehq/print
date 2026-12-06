@@ -1,0 +1,91 @@
+import { DurableObject } from "cloudflare:workers";
+import type { Status } from "./config";
+
+export interface Order {
+  id: string;
+  status: Status;
+  created: string;
+  updated: string;
+  name: string;
+  contact: string;
+  size: string;
+  orientation: string;
+  track: string;
+  paper: string;
+  pickup_date: string | null;
+  notes: string | null;
+  poster: { upload: string } | { url: string };
+  payment: {
+    method: "x402" | "payid";
+    amount: string;
+    currency: string;
+    network?: string;
+    transaction?: string;
+    payer?: string;
+  };
+  pickup_note: string | null;
+}
+
+export class Orders extends DurableObject<Env> {
+  constructor(ctx: DurableObjectState, env: Env) {
+    super(ctx, env);
+    ctx.blockConcurrencyWhile(async () => {
+      this.ctx.storage.sql.exec(`
+        CREATE TABLE IF NOT EXISTS orders (
+          id TEXT PRIMARY KEY,
+          status TEXT NOT NULL,
+          created TEXT NOT NULL,
+          tx TEXT UNIQUE,
+          data TEXT NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS orders_status ON orders (status, created);
+      `);
+    });
+  }
+
+  create(order: Order): boolean {
+    const cursor = this.ctx.storage.sql.exec(
+      "INSERT INTO orders (id, status, created, tx, data) VALUES (?, ?, ?, ?, ?) ON CONFLICT DO NOTHING",
+      order.id,
+      order.status,
+      order.created,
+      order.payment.transaction ?? null,
+      JSON.stringify(order),
+    );
+    return cursor.rowsWritten > 0;
+  }
+
+  get(id: string): Order | null {
+    const row = this.ctx.storage.sql
+      .exec<{ data: string }>("SELECT data FROM orders WHERE id = ?", id)
+      .toArray()[0];
+    return row ? (JSON.parse(row.data) as Order) : null;
+  }
+
+  list(status?: string, limit = 200): Order[] {
+    const rows = status
+      ? this.ctx.storage.sql.exec<{ data: string }>(
+          "SELECT data FROM orders WHERE status = ? ORDER BY created DESC LIMIT ?",
+          status,
+          limit,
+        )
+      : this.ctx.storage.sql.exec<{ data: string }>(
+          "SELECT data FROM orders ORDER BY created DESC LIMIT ?",
+          limit,
+        );
+    return rows.toArray().map((r) => JSON.parse(r.data) as Order);
+  }
+
+  update(id: string, from: Status, patch: Partial<Order>): Order | null {
+    const current = this.get(id);
+    if (!current || current.status !== from) return null;
+    const next: Order = { ...current, ...patch, id, updated: new Date().toISOString() };
+    this.ctx.storage.sql.exec(
+      "UPDATE orders SET status = ?, data = ? WHERE id = ?",
+      next.status,
+      JSON.stringify(next),
+      id,
+    );
+    return next;
+  }
+}

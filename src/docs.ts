@@ -1,0 +1,131 @@
+import { BOARDS, MAX_UPLOAD_BYTES, PAPER, PICKUP_DATES, REPO, SIZES, STATUSES } from "./config";
+
+export function offer(env: Env) {
+  const base = `${env.ORIGIN}/print`;
+  return {
+    service: "wetware print",
+    description: `Poster printing for NeurIPS 2026 Sydney. ${PAPER}, picked up at ICC Sydney.`,
+    docs: { agents: `${env.ORIGIN}/bot.txt`, readme: `${REPO}#readme` },
+    product: {
+      default: { size: "A0", paper: PAPER, track: "main", orientation: "landscape" },
+      paper: PAPER,
+      sizes: SIZES,
+      boards: BOARDS,
+    },
+    price: {
+      x402: { amount: env.PRICE_USDC, currency: "USDC" },
+      payid: { amount: env.PRICE_AUD, currency: "AUD" },
+    },
+    payment: {
+      x402: {
+        version: 2,
+        scheme: "exact",
+        networks: [
+          { network: env.EVM_NETWORK, asset: "USDC", payTo: env.PAY_TO_EVM },
+          { network: env.SVM_NETWORK, asset: "USDC", payTo: env.PAY_TO_SVM },
+        ],
+        facilitator: env.FACILITATOR_URL,
+        endpoint: `POST ${base}`,
+      },
+      payid: { payid: env.PAYID, currency: "AUD", endpoint: `POST ${base}/payid` },
+    },
+    fulfilment: {
+      method: "manual",
+      pickup: env.PICKUP,
+      pickup_dates: PICKUP_DATES,
+      note: "Printed locally in Sydney on business days. GET the order to see when and where to collect it.",
+    },
+    endpoints: {
+      upload: { method: "PUT", url: `${base}/upload`, content_type: "application/pdf", max_bytes: MAX_UPLOAD_BYTES },
+      order: { method: "POST", url: base, payment: "x402" },
+      order_payid: { method: "POST", url: `${base}/payid`, payment: "payid" },
+      status: { method: "GET", url: `${base}/{id}` },
+    },
+    order_schema: {
+      name: "string, required: name on the order",
+      contact: "string, required: email, phone or handle for pickup",
+      pdf: "https URL of the poster PDF (or use upload)",
+      upload: "upload id from PUT /print/upload (or use pdf)",
+      track: `one of ${Object.keys(BOARDS).join(", ")}; default main`,
+      size: `one of ${Object.keys(SIZES).join(", ")}; default A0 for main, A1 for workshop`,
+      orientation: "landscape | portrait; default landscape for main, portrait for workshop",
+      pickup_date: `YYYY-MM-DD between ${PICKUP_DATES[0]} and ${PICKUP_DATES[1]}, optional`,
+      notes: "string, optional",
+    },
+    statuses: STATUSES,
+  };
+}
+
+export function botTxt(env: Env): string {
+  const base = `${env.ORIGIN}/print`;
+  return `# wetware print
+
+Poster printing for NeurIPS 2026 Sydney. Agents order over HTTP and pay with x402.
+
+Product: ${PAPER}, A0 by default. Pickup: ${env.PICKUP}.
+Price: ${env.PRICE_USDC} USDC per poster (x402), or ${env.PRICE_AUD} AUD by PayID.
+Fulfilment is manual: posters are printed in Sydney on business days.
+Machine-readable offer: GET ${base}
+Source and docs: ${REPO}
+
+## Boards
+
+NeurIPS main conference board: 140 x 90 cm landscape. A0 landscape fits.
+NeurIPS workshop board: 61 x 85 cm portrait. A1 portrait fits; A0 does not.
+Orders that do not fit the chosen board are rejected with 422 does_not_fit_board.
+
+## 1. Provide the poster
+
+Either link it (the URL must return the PDF itself, not a viewer page):
+  "pdf": "https://example.com/poster.pdf"
+
+Or upload it (max ${MAX_UPLOAD_BYTES / 1024 / 1024} MB, 5 uploads per minute per IP):
+  curl -X PUT ${base}/upload -H 'Content-Type: application/pdf' --data-binary @poster.pdf
+  -> {"upload":"abcdefghijklmnop", ...}
+  then use "upload": "abcdefghijklmnop"
+
+## 2. Order and pay with x402 (USDC on Base or Solana)
+
+POST ${base}
+Content-Type: application/json
+{"name":"Ada Lovelace","contact":"ada@example.com","pdf":"https://example.com/poster.pdf",
+ "track":"main","size":"A0","pickup_date":"2026-12-08","notes":"Poster #1234"}
+
+The first response is HTTP 402 with a PAYMENT-REQUIRED header (x402 v2).
+Sign one of the accepted requirements and repeat the identical request with a
+PAYMENT-SIGNATURE header. On success you get HTTP 201, the order JSON, and a
+PAYMENT-RESPONSE header with the settlement transaction.
+
+x402 clients cap payments at 1 USD by default; raise the cap to ${env.PRICE_USDC} USD. Example:
+
+  import { wrapFetchWithPaymentFromConfig } from "@x402/fetch";
+  import { ExactEvmScheme } from "@x402/evm";
+  import { privateKeyToAccount } from "viem/accounts";
+  const pay = wrapFetchWithPaymentFromConfig(fetch, {
+    schemes: [{ network: "${env.EVM_NETWORK}", client: new ExactEvmScheme(privateKeyToAccount(KEY)) }],
+    spendControls: { maxAmountPerPayment: "$${env.PRICE_USDC}" },
+  });
+  const res = await pay("${base}", { method: "POST", headers: { "Content-Type": "application/json" }, body });
+
+Validation errors (400/404/413/415/422) are returned before any payment is requested.
+
+## 2b. Or pay by PayID (AUD)
+
+POST ${base}/payid with the same JSON body.
+-> HTTP 202 {"id":"...","status":"awaiting_payment","payid":{"payid":"${env.PAYID}","amount":"${env.PRICE_AUD}","reference":"<id>"}}
+Pay ${env.PRICE_AUD} AUD to PayID ${env.PAYID} with the order id as the reference.
+The order moves to "paid" once the operator sees the transfer.
+
+## 3. Track the order
+
+GET ${base}/<id>
+Statuses: ${STATUSES.join(" -> ")}
+When status is "ready", pickup_note says when and where to collect the poster at ICC Sydney.
+
+## Errors
+
+JSON body: {"error":"<code>","message":"..."}
+Codes: invalid_body, missing_field, invalid_field, missing_poster, upload_not_found,
+pdf_unreachable, pdf_too_large, not_a_pdf, does_not_fit_board, rate_limited, not_found.
+`;
+}

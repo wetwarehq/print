@@ -1,0 +1,36 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "print",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-12-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "observability": { "enabled": true, "traces": { "enabled": true } },
+  "workers_dev": false,
+  "preview_urls": false,
+  "routes": [
+    { "pattern": "getwetware.xyz/print*", "zone_name": "getwetware.xyz" },
+    { "pattern": "getwetware.xyz/bot.txt", "zone_name": "getwetware.xyz" }
+  ],
+  "durable_objects": {
+    "bindings": [{ "name": "ORDERS", "class_name": "Orders" }]
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Orders"] }],
+  "r2_buckets": [{ "binding": "POSTERS", "bucket_name": "print-posters" }],
+  "ratelimits": [
+    { "name": "LIMITER", "namespace_id": "1770", "simple": { "limit": 60, "period": 60 } },
+    { "name": "UPLOAD_LIMITER", "namespace_id": "1771", "simple": { "limit": 5, "period": 60 } }
+  ],
+  "vars": {
+    "ORIGIN": "https://getwetware.xyz",
+    "PRICE_USDC": "50",
+    "PRICE_AUD": "75",
+    "PAY_TO_EVM": "0x88A177F34a005B25Cd52D76b1Cc1440E66069F9c",
+    "PAY_TO_SVM": "CMh6Hc5koFPgoqh9zPqw9svfYKqyU1enyATdNXG4gbj5",
+    "EVM_NETWORK": "eip155:8453",
+    "SVM_NETWORK": "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp",
+    "FACILITATOR_URL": "https://facilitator.payai.network",
+    "PAYID": "+61466686452",
+    "PICKUP": "ICC Sydney (International Convention Centre), Darling Harbour",
+    "DISCORD_CHANNEL_ID": "1578979746060959784"
+  }
+}

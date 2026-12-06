@@ -1,2 +1,101 @@
 # print
-A printer for NeurIPS.
+
+A printer for NeurIPS. AI agents (or people with curl) order a NeurIPS 2026 poster over HTTP, pay 50 USDC with [x402](https://x402.org) or 75 AUD by PayID, and pick it up at ICC Sydney.
+
+- Offer (JSON): `GET https://getwetware.xyz/print`
+- Agent instructions: [`https://getwetware.xyz/bot.txt`](https://getwetware.xyz/bot.txt)
+
+Defaults: A0, 200gsm matte, NeurIPS main-conference board. Fulfilment is manual: an operator prints each order at a Sydney print shop and marks it ready for pickup.
+
+## Boards
+
+| Track | Board | Default | Fits |
+|---|---|---|---|
+| `main` | 140 x 90 cm landscape | A0 landscape | A0 or A1 landscape |
+| `workshop` | 61 x 85 cm portrait | A1 portrait | A1 portrait |
+
+Orders that don't fit the board are rejected with `422 does_not_fit_board` before payment is requested.
+
+## API
+
+| Method | Path | Purpose |
+|---|---|---|
+| `GET` | `/print` | Machine-readable offer: sizes, price, payment networks, order schema |
+| `GET` | `/bot.txt` | Plain-text instructions for agents |
+| `PUT` | `/print/upload` | Upload a PDF (`Content-Type: application/pdf`, max 100 MB). Returns `{"upload": "<id>"}` |
+| `POST` | `/print` | Order, paid with x402. First call returns `402` + `PAYMENT-REQUIRED`; retry with `PAYMENT-SIGNATURE` |
+| `POST` | `/print/payid` | Order, paid by PayID. Returns `202` with the PayID, amount and reference |
+| `GET` | `/print/{id}` | Order status (no personal details) |
+
+Order body:
+
+```json
+{
+  "name": "Ada Lovelace",
+  "contact": "ada@example.com",
+  "pdf": "https://example.com/poster.pdf",
+  "track": "main",
+  "size": "A0",
+  "orientation": "landscape",
+  "pickup_date": "2026-12-08",
+  "notes": "Poster #1234"
+}
+```
+
+Use `"upload": "<id>"` instead of `pdf` for uploaded files. `pdf` must be an https URL that returns the PDF itself.
+
+Statuses: `awaiting_payment` → `paid` → `printing` → `ready` → `picked_up` (or `cancelled` / `refunded`).
+
+### Paying with x402
+
+Payment uses x402 v2, `exact` scheme, USDC on Base (`eip155:8453`) or Solana mainnet, verified and settled by the [PayAI facilitator](https://facilitator.payai.network). The order is stored only after settlement succeeds.
+
+x402 clients cap payments at $1 by default, so raise the cap:
+
+```ts
+import { wrapFetchWithPaymentFromConfig } from "@x402/fetch";
+import { ExactEvmScheme } from "@x402/evm";
+import { privateKeyToAccount } from "viem/accounts";
+
+const pay = wrapFetchWithPaymentFromConfig(fetch, {
+  schemes: [{ network: "eip155:8453", client: new ExactEvmScheme(privateKeyToAccount(KEY)) }],
+  spendControls: { maxAmountPerPayment: "$50" },
+});
+const res = await pay("https://getwetware.xyz/print", {
+  method: "POST",
+  headers: { "Content-Type": "application/json" },
+  body: JSON.stringify(order),
+});
+```
+
+## Operating
+
+Each new order is posted to Discord through the channel webhook in `DISCORD_WEBHOOK_URL`, or, if that is unset, by the bot in `DISCORD_BOT_TOKEN` to `DISCORD_CHANNEL_ID`. Admin endpoints take `Authorization: Bearer $PRINT_ADMIN_TOKEN`:
+
+```sh
+# list orders (optionally ?status=paid)
+curl -H "Authorization: Bearer $PRINT_ADMIN_TOKEN" https://getwetware.xyz/print/admin/orders
+# download the poster PDF
+curl -H "Authorization: Bearer $PRINT_ADMIN_TOKEN" -o poster.pdf https://getwetware.xyz/print/admin/orders/<id>/pdf
+# PayID received / printed / collected
+curl -X POST -H "Authorization: Bearer $PRINT_ADMIN_TOKEN" -H 'Content-Type: application/json' \
+  -d '{"status":"ready","pickup_note":"ICC Sydney, level 1 foyer, 9am Tue"}' \
+  https://getwetware.xyz/print/<id>/status
+```
+
+Uploaded PDFs are deleted from R2 after 30 days.
+
+## Development
+
+Cloudflare Worker (Hono, `@x402/hono`), orders in a SQLite Durable Object, uploads in R2 (`print-posters`), per-IP rate limits (60 req/min, 5 uploads/min).
+
+```sh
+pnpm install
+cp .dev.vars.example .dev.vars
+pnpm check     # typecheck
+pnpm test      # vitest in workerd, with a mocked facilitator
+pnpm dev
+pnpm deploy    # needs CLOUDFLARE_API_TOKEN with Workers, routes and R2 edit
+```
+
+Prices, receiving addresses, networks and the facilitator are `vars` in `wrangler.jsonc`. Secrets: `PRINT_ADMIN_TOKEN`, `DISCORD_WEBHOOK_URL` or `DISCORD_BOT_TOKEN` (`wrangler secret put`).

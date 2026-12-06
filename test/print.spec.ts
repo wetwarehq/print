@@ -1,0 +1,219 @@
+import { createExecutionContext, waitOnExecutionContext } from "cloudflare:test";
+import { env } from "cloudflare:workers";
+import { x402Client, x402HTTPClient } from "@x402/core/client";
+import { ExactEvmScheme } from "@x402/evm/exact/client";
+import { privateKeyToAccount } from "viem/accounts";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import worker from "../src";
+
+const ORIGIN = "https://getwetware.xyz";
+const PDF_URL = "https://posters.test/poster.pdf";
+const TX = "0x" + "ab".repeat(32);
+const account = privateKeyToAccount(("0x" + "11".repeat(32)) as `0x${string}`);
+const discord: unknown[] = [];
+const facilitator: { verify: unknown[]; settle: unknown[]; settleOk: boolean } = { verify: [], settle: [], settleOk: true };
+
+const realFetch = globalThis.fetch;
+
+beforeEach(() => {
+  discord.length = 0;
+  facilitator.verify.length = 0;
+  facilitator.settle.length = 0;
+  facilitator.settleOk = true;
+  vi.spyOn(globalThis, "fetch").mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) => {
+    const req = new Request(input, init);
+    const url = new URL(req.url);
+    if (url.origin === "https://facilitator.test") {
+      if (url.pathname === "/supported") {
+        return Response.json({
+          kinds: [
+            { x402Version: 2, scheme: "exact", network: "eip155:8453" },
+            { x402Version: 2, scheme: "exact", network: "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp", extra: { feePayer: "CjNFTjvBhbJJd2B5ePPMHRLx1ELZpa8dwQgGL727eKww" } },
+          ],
+          extensions: [],
+          signers: {},
+        });
+      }
+      const body = await req.json();
+      if (url.pathname === "/verify") {
+        facilitator.verify.push(body);
+        return Response.json({ isValid: true, payer: account.address });
+      }
+      if (url.pathname === "/settle") {
+        facilitator.settle.push(body);
+        return facilitator.settleOk
+          ? Response.json({ success: true, transaction: TX, network: "eip155:8453", payer: account.address })
+          : Response.json({ success: false, errorReason: "insufficient_funds", transaction: "", network: "eip155:8453" });
+      }
+    }
+    if (url.origin === "https://posters.test") {
+      if (url.pathname === "/poster.pdf") return new Response("%PDF-1.7\n...", { status: 206, headers: { "Content-Range": "bytes 0-11/2048" } });
+      if (url.pathname === "/page.html") return new Response("<html>", { status: 200 });
+      return new Response("nope", { status: 404 });
+    }
+    if (url.hostname === "discord.com") {
+      expect(url.pathname).toBe("/api/webhooks/1/test");
+      discord.push(await req.json());
+      return Response.json({ id: "1" });
+    }
+    return realFetch(input, init);
+  });
+});
+
+afterEach(() => vi.restoreAllMocks());
+
+async function call(path: string, init: RequestInit = {}): Promise<Response> {
+  const ctx = createExecutionContext();
+  const headers = new Headers(init.headers);
+  if (!headers.has("cf-connecting-ip")) headers.set("cf-connecting-ip", crypto.randomUUID());
+  const res = await worker.fetch(new Request(`${ORIGIN}${path}`, { ...init, headers }), env, ctx);
+  await waitOnExecutionContext(ctx);
+  return res;
+}
+
+const order = (extra: Record<string, unknown> = {}) => ({
+  name: "Ada Lovelace",
+  contact: "ada@example.com",
+  pdf: PDF_URL,
+  ...extra,
+});
+
+const post = (path: string, body: unknown, headers: Record<string, string> = {}) =>
+  call(path, { method: "POST", headers: { "Content-Type": "application/json", ...headers }, body: JSON.stringify(body) });
+
+const admin = { Authorization: "Bearer test-admin" };
+
+async function payAndOrder(body: unknown) {
+  const first = await post("/print", body);
+  expect(first.status).toBe(402);
+  const client = new x402HTTPClient(
+    new x402Client()
+      .register("eip155:8453", new ExactEvmScheme(account))
+      .setSpendControls({ maxAmountPerPayment: "$50" }),
+  );
+  const required = client.getPaymentRequiredResponse((n) => first.headers.get(n), await first.json());
+  const payload = await client.createPaymentPayload(required);
+  return post("/print", body, client.encodePaymentSignatureHeader(payload));
+}
+
+describe("docs", () => {
+  it("serves bot.txt and the offer", async () => {
+    const bot = await call("/bot.txt");
+    expect(bot.status).toBe(200);
+    const text = await bot.text();
+    expect(text).toContain("50 USDC");
+    expect(text).toContain("+61466686452");
+    const offer = await call("/print");
+    const json = (await offer.json()) as any;
+    expect(json.price.x402).toEqual({ amount: "50", currency: "USDC" });
+    expect(json.payment.x402.networks.map((n: any) => n.payTo)).toEqual([
+      "0x88A177F34a005B25Cd52D76b1Cc1440E66069F9c",
+      "CMh6Hc5koFPgoqh9zPqw9svfYKqyU1enyATdNXG4gbj5",
+    ]);
+  });
+});
+
+describe("x402 order", () => {
+  it("validates before asking for payment", async () => {
+    expect((await post("/print", { name: "x" })).status).toBe(400);
+    const tooBig = await post("/print", order({ track: "workshop", size: "A0" }));
+    expect(tooBig.status).toBe(422);
+    expect(((await tooBig.json()) as any).error).toBe("does_not_fit_board");
+    const portrait = await post("/print", order({ orientation: "portrait" }));
+    expect(portrait.status).toBe(422);
+    const html = await post("/print", order({ pdf: "https://posters.test/page.html" }));
+    expect(((await html.json()) as any).error).toBe("not_a_pdf");
+    expect((await post("/print", order({ pdf: "http://posters.test/poster.pdf" }))).status).toBe(400);
+    expect(facilitator.verify).toHaveLength(0);
+  });
+
+  it("returns x402 v2 payment requirements for both networks at 50 USDC", async () => {
+    const res = await post("/print", order());
+    expect(res.status).toBe(402);
+    const required = JSON.parse(atob(res.headers.get("payment-required")!));
+    expect(required.x402Version).toBe(2);
+    const accepts = required.accepts.map((a: any) => [a.network, a.payTo, a.amount, a.asset]);
+    expect(accepts).toEqual([
+      ["eip155:8453", "0x88A177F34a005B25Cd52D76b1Cc1440E66069F9c", "50000000", "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913"],
+      ["solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp", "CMh6Hc5koFPgoqh9zPqw9svfYKqyU1enyATdNXG4gbj5", "50000000", "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v"],
+    ]);
+  });
+
+  it("settles, stores a paid order and alerts Discord", async () => {
+    const res = await payAndOrder(order({ pickup_date: "2026-12-08" }));
+    expect(res.status).toBe(201);
+    expect(res.headers.get("payment-response")).toBeTruthy();
+    const created = (await res.json()) as any;
+    expect(created.status).toBe("paid");
+    expect(facilitator.settle).toHaveLength(1);
+
+    const status = (await (await call(`/print/${created.id}`)).json()) as any;
+    expect(status.status).toBe("paid");
+    expect(status.payment.transaction).toBe(TX);
+    expect(status.contact).toBeUndefined();
+    expect(discord).toHaveLength(1);
+    expect(JSON.stringify(discord[0])).toContain(created.id);
+  });
+
+  it("does not store an order when settlement fails", async () => {
+    const count = async () => ((await (await call("/print/admin/orders", { headers: admin })).json()) as any).orders.length;
+    const before = await count();
+    facilitator.settleOk = false;
+    const res = await payAndOrder(order());
+    expect(res.status).toBe(402);
+    expect(await count()).toBe(before);
+    expect(discord).toHaveLength(0);
+  });
+});
+
+describe("PayID order and admin flow", () => {
+  it("moves through awaiting_payment -> paid -> ready -> picked_up", async () => {
+    const res = await post("/print/payid", order({ track: "workshop" }));
+    expect(res.status).toBe(202);
+    const created = (await res.json()) as any;
+    expect(created.payid).toMatchObject({ payid: "+61466686452", amount: "75", reference: created.id });
+
+    const unauth = await post(`/print/${created.id}/status`, { status: "paid" });
+    expect(unauth.status).toBe(401);
+    const skip = await post(`/print/${created.id}/status`, { status: "ready" }, admin);
+    expect(skip.status).toBe(409);
+
+    for (const status of ["paid", "ready", "picked_up"]) {
+      const r = await post(`/print/${created.id}/status`, { status, pickup_note: "ICC level 1 foyer, 9am" }, admin);
+      expect(r.status).toBe(200);
+    }
+    const final = (await (await call(`/print/${created.id}`)).json()) as any;
+    expect(final).toMatchObject({ status: "picked_up", size: "A1", orientation: "portrait", pickup_note: "ICC level 1 foyer, 9am" });
+  });
+});
+
+describe("uploads", () => {
+  it("stores a PDF and accepts it as the poster", async () => {
+    const pdf = new TextEncoder().encode("%PDF-1.7\n%test\n");
+    const up = await call("/print/upload", {
+      method: "PUT",
+      headers: { "Content-Type": "application/pdf", "Content-Length": String(pdf.length) },
+      body: pdf,
+    });
+    expect(up.status).toBe(201);
+    const { upload } = (await up.json()) as any;
+    const res = await post("/print/payid", { name: "Ada", contact: "ada@example.com", upload });
+    expect(res.status).toBe(202);
+    const { id } = (await res.json()) as any;
+    const file = await call(`/print/admin/orders/${id}/pdf`, { headers: admin });
+    expect(file.headers.get("content-type")).toBe("application/pdf");
+    expect(await file.text()).toBe("%PDF-1.7\n%test\n");
+  });
+
+  it("rejects non-PDF uploads and unknown upload ids", async () => {
+    const junk = new TextEncoder().encode("hello world");
+    const up = await call("/print/upload", {
+      method: "PUT",
+      headers: { "Content-Type": "application/pdf", "Content-Length": String(junk.length) },
+      body: junk,
+    });
+    expect(up.status).toBe(415);
+    const res = await post("/print/payid", { name: "Ada", contact: "ada@example.com", upload: "aaaaaaaaaaaaaaaa" });
+    expect(res.status).toBe(404);
+  });
+});
