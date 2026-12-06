@@ -10,8 +10,16 @@ const ORIGIN = "https://getwetware.xyz";
 const PDF_URL = "https://posters.test/poster.pdf";
 const TX = "0x" + "ab".repeat(32);
 const account = privateKeyToAccount(("0x" + "11".repeat(32)) as `0x${string}`);
-const discord: { via: string; body: unknown }[] = [];
+const discord: { via: string; body: unknown; file?: { name: string; text: string } }[] = [];
+
+async function discordBody(req: Request) {
+  if (!req.headers.get("content-type")?.startsWith("multipart/form-data")) return { body: await req.json() };
+  const form = await req.formData();
+  const file = form.get("files[0]") as File;
+  return { body: JSON.parse(form.get("payload_json") as string), file: { name: file.name, text: await file.text() } };
+}
 const emails: any[] = [];
+const ops: any[] = [];
 let botOk = true;
 const facilitator: { verify: unknown[]; settle: unknown[]; settleOk: boolean } = { verify: [], settle: [], settleOk: true };
 
@@ -20,8 +28,9 @@ const realFetch = globalThis.fetch;
 beforeEach(() => {
   discord.length = 0;
   emails.length = 0;
+  ops.length = 0;
   vi.spyOn(env.EMAIL, "send").mockImplementation(async (m: any) => {
-    emails.push(m);
+    (m.to === "hellowetware@gmail.com" ? ops : emails).push(m);
     return { messageId: "m1" };
   });
   botOk = true;
@@ -55,7 +64,11 @@ beforeEach(() => {
       }
     }
     if (url.origin === "https://posters.test") {
-      if (url.pathname === "/poster.pdf") return new Response("%PDF-1.7\n...", { status: 206, headers: { "Content-Range": "bytes 0-11/2048" } });
+      if (url.pathname === "/poster.pdf") {
+        return req.headers.has("range")
+          ? new Response("%PDF-1.7\n...", { status: 206, headers: { "Content-Range": "bytes 0-11/2048" } })
+          : new Response("%PDF-1.7\n%full\n", { headers: { "Content-Type": "application/pdf" } });
+      }
       if (url.pathname === "/page.html") return new Response("<html>", { status: 200 });
       return new Response("nope", { status: 404 });
     }
@@ -63,10 +76,10 @@ beforeEach(() => {
       if (url.pathname === "/api/v10/channels/1578979746060959784/messages") {
         expect(req.headers.get("authorization")).toBe("Bot test-discord");
         if (!botOk) return Response.json({ message: "Missing Access", code: 50001 }, { status: 403 });
-        discord.push({ via: "bot", body: await req.json() });
+        discord.push({ via: "bot", ...(await discordBody(req)) });
       } else {
         expect(url.pathname).toBe("/api/webhooks/1/test");
-        discord.push({ via: "webhook", body: await req.json() });
+        discord.push({ via: "webhook", ...(await discordBody(req)) });
       }
       return Response.json({ id: "1" });
     }
@@ -191,6 +204,11 @@ describe("x402 order", () => {
     expect(discord).toHaveLength(1);
     expect(discord[0]!.via).toBe("bot");
     expect(JSON.stringify(discord[0]!.body)).toContain(created.id);
+    expect(discord[0]!.file).toEqual({ name: `${created.id}.pdf`, text: "%PDF-1.7\n%full\n" });
+    expect(ops).toHaveLength(1);
+    expect(ops[0].subject).toBe(`print 🦋 · Print: ${created.id} (A0 landscape)`);
+    expect(ops[0].attachments).toMatchObject([{ filename: `${created.id}.pdf`, type: "application/pdf", disposition: "attachment" }]);
+    expect(new TextDecoder().decode(ops[0].attachments[0].content)).toBe("%PDF-1.7\n%full\n");
   });
 
   it("falls back to the webhook when the bot can't post", async () => {
@@ -198,6 +216,7 @@ describe("x402 order", () => {
     const res = await payAndOrder(order());
     expect(res.status).toBe(201);
     expect(discord.map((d) => d.via)).toEqual(["webhook"]);
+    expect(discord[0]!.file?.text).toBe("%PDF-1.7\n%full\n");
   });
 
   it("does not store an order when settlement fails", async () => {
@@ -254,6 +273,16 @@ describe("PayID order and admin flow", () => {
     expect(emails[0].text).toContain(created.passphrase);
     expect(emails[2].text).toContain("ICC level 1 foyer, 9am");
     expect(emails[3].text).not.toContain(created.passphrase);
+    expect(ops.map((m) => m.subject)).toEqual([
+      `print 🦋 · New order, awaiting payment: ${created.id} (A1 portrait)`,
+      `print 🦋 · Print: ${created.id} (A1 portrait)`,
+    ]);
+    expect(ops.every((m) => m.attachments?.[0]?.filename === `${created.id}.pdf`)).toBe(true);
+    expect(discord.map((d) => (d.body as any).content.split("\n")[0])).toEqual([
+      `**New print order ${created.id}** (awaiting_payment)`,
+      `**Paid: print order ${created.id}**`,
+    ]);
+    expect(discord.every((d) => d.file?.name === `${created.id}.pdf`)).toBe(true);
   });
 
   it("does not email non-email contacts and survives send failures", async () => {
@@ -281,6 +310,8 @@ describe("uploads", () => {
     const file = await call(`/print/admin/orders/${id}/pdf`, { headers: admin });
     expect(file.headers.get("content-type")).toBe("application/pdf");
     expect(await file.text()).toBe("%PDF-1.7\n%test\n");
+    expect(discord.at(-1)!.file).toEqual({ name: `${id}.pdf`, text: "%PDF-1.7\n%test\n" });
+    expect(new TextDecoder().decode(ops.at(-1).attachments[0].content)).toBe("%PDF-1.7\n%test\n");
   });
 
   it("rejects non-PDF uploads and unknown upload ids", async () => {

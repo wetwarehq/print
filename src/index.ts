@@ -7,6 +7,7 @@ import { paymentMiddleware, x402ResourceServer } from "@x402/hono";
 import { MAX_JSON_BYTES, MAX_UPLOAD_BYTES, PAPER, STATUSES, TRANSITIONS, type Status } from "./config";
 import { botTxt, offer } from "./docs";
 import { docsPage, wantsHtml } from "./page";
+import { emailOperator, postDiscord, posterFile } from "./alert";
 import { sendOrderEmail, type EmailEvent } from "./email";
 import type { Order } from "./orders";
 import { newPassphrase, normalizePassphrase } from "./passphrase";
@@ -37,26 +38,13 @@ function publicOrder(o: Order) {
   return rest;
 }
 
-// Post as the Discord bot; fall back to the channel webhook if the bot can't reach the channel.
-async function postDiscord(env: Env, content: string) {
-  const body = JSON.stringify({ content: content.slice(0, 2000), allowed_mentions: { parse: [] } });
-  const headers = { "Content-Type": "application/json" };
-  if (env.DISCORD_BOT_TOKEN && env.DISCORD_CHANNEL_ID) {
-    const res = await fetch(`https://discord.com/api/v10/channels/${env.DISCORD_CHANNEL_ID}/messages`, {
-      method: "POST",
-      headers: { ...headers, Authorization: `Bot ${env.DISCORD_BOT_TOKEN}` },
-      body,
-    });
-    if (res.ok) return;
-    console.error("discord bot post failed, using webhook", res.status, await res.text());
-  }
-  if (!env.DISCORD_WEBHOOK_URL) return;
-  const res = await fetch(env.DISCORD_WEBHOOK_URL, { method: "POST", headers, body });
-  if (!res.ok) console.error("discord webhook post failed", res.status, await res.text());
-}
-
-function notify(c: C, content: string) {
-  c.executionCtx.waitUntil(postDiscord(c.env, content).catch((err) => console.error("discord notify failed", err)));
+// New and newly paid orders go to Discord and the operator inbox with the print PDF attached.
+function alert(c: C, o: Order, content: string) {
+  const run = async () => {
+    const file = await posterFile(c.env, o);
+    await Promise.all([postDiscord(c.env, content, file), emailOperator(c.env, o, content, file)]);
+  };
+  c.executionCtx.waitUntil(run().catch((err) => console.error("order alert failed", err)));
 }
 
 function email(c: C, o: Order, event: EmailEvent) {
@@ -68,7 +56,7 @@ function describe(o: Order, env: Env): string {
   const paid =
     o.payment.method === "x402"
       ? `${o.payment.amount} ${o.payment.currency} on ${o.payment.network} tx ${o.payment.transaction}`
-      : `awaiting ${o.payment.amount} ${o.payment.currency} by PayID, reference ${o.id}`;
+      : `${o.status === "awaiting_payment" ? "awaiting " : ""}${o.payment.amount} ${o.payment.currency} by PayID, reference ${o.id}`;
   return [
     `**New print order ${o.id}** (${o.status})`,
     `${o.size} ${o.orientation} ${o.paper}, ${o.track} track, pickup ${o.pickup_date ?? "asap"}`,
@@ -228,7 +216,7 @@ app.post(
       console.error("ORDER NOT STORED AFTER SETTLEMENT", JSON.stringify(order), err);
       throw err;
     }
-    notify(c, describe(order, c.env));
+    alert(c, order, describe(order, c.env));
     email(c, order, "created");
   },
   (c, next) => x402(c.env)(c, next),
@@ -258,7 +246,7 @@ app.post("/print/payid", jsonLimit, validateOrder, async (c) => {
     currency: "AUD",
   });
   await store(c.env).create(order);
-  notify(c, describe(order, c.env));
+  alert(c, order, describe(order, c.env));
   email(c, order, "created");
   return c.json(
     {
@@ -328,6 +316,7 @@ app.post("/print/:id/status", admin, jsonLimit, async (c) => {
     ...(pickupNote !== undefined ? { pickup_note: pickupNote } : {}),
   });
   if (!updated) return fail(c, 409, "conflict", "order changed, retry");
+  if (next === "paid") alert(c, updated, `**Paid: print order ${updated.id}**\n${describe(updated, c.env).split("\n").slice(1).join("\n")}`);
   if (next !== "printing") email(c, updated, next as EmailEvent);
   return c.json(updated);
 });

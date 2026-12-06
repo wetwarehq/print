@@ -35,6 +35,7 @@
     "PICKUP": "ICC Sydney (International Convention Centre), Darling Harbour",
     "DISCORD_CHANNEL_ID": "1578979746060959784",
     "EMAIL_FROM": "print@getwetware.xyz",
-    "EMAIL_REPLY_TO": "hellowetware@gmail.com"
+    "EMAIL_REPLY_TO": "hellowetware@gmail.com",
+    "OPERATOR_EMAIL": "hellowetware@gmail.com"
   }
 }
