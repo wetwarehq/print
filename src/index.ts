@@ -6,6 +6,7 @@ import { ExactSvmScheme } from "@x402/svm/exact/server";
 import { paymentMiddleware, x402ResourceServer } from "@x402/hono";
 import { MAX_JSON_BYTES, MAX_UPLOAD_BYTES, PAPER, STATUSES, TRANSITIONS, type Status } from "./config";
 import { botTxt, offer } from "./docs";
+import { docsPage, wantsHtml } from "./page";
 import type { Order } from "./orders";
 import { checkPoster, InputError, parseOrder, startsWithPdf, uploadKey, type OrderInput } from "./validate";
 
@@ -93,6 +94,8 @@ app.onError((err, c) => {
 
 app.notFound((c) => fail(c, 404, "not_found", "not found"));
 
+app.get("/print/static/*", (c) => c.env.ASSETS.fetch(c.req.raw));
+
 app.use("*", async (c, next) => {
   const limiter = c.req.method === "PUT" ? c.env.UPLOAD_LIMITER : c.env.LIMITER;
   const { success } = await limiter.limit({ key: clientIp(c) });
@@ -104,6 +107,8 @@ app.get("/bot.txt", (c) => c.text(botTxt(c.env)));
 app.get("/print/bot.txt", (c) => c.text(botTxt(c.env)));
 app.get("/print", (c) => {
   c.header("Link", `<${c.env.ORIGIN}/bot.txt>; rel="describedby"; type="text/plain"`);
+  c.header("Vary", "Accept");
+  if (wantsHtml(c.req.header("accept"))) return c.html(docsPage(c.env));
   return c.json(offer(c.env));
 });
 

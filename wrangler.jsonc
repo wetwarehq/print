@@ -15,6 +15,7 @@
     "bindings": [{ "name": "ORDERS", "class_name": "Orders" }]
   },
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Orders"] }],
+  "assets": { "directory": "./public", "binding": "ASSETS", "run_worker_first": true },
   "r2_buckets": [{ "binding": "POSTERS", "bucket_name": "print-posters" }],
   "ratelimits": [
     { "name": "LIMITER", "namespace_id": "1770", "simple": { "limit": 60, "period": 60 } },

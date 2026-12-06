@@ -113,6 +113,21 @@ describe("docs", () => {
   });
 });
 
+describe("docs page", () => {
+  it("serves HTML to browsers and JSON to agents", async () => {
+    const html = await call("/print", { headers: { Accept: "text/html,application/xhtml+xml,*/*;q=0.8" } });
+    expect(html.headers.get("content-type")).toMatch(/text\/html/);
+    expect(html.headers.get("vary")).toBe("Accept");
+    const body = await html.text();
+    expect(body).toContain("50 USDC");
+    expect(body).toContain("+61466686452");
+    for (const accept of [undefined, "*/*", "application/json", "application/json, text/html"]) {
+      const res = await call("/print", accept ? { headers: { Accept: accept } } : {});
+      expect(res.headers.get("content-type")).toMatch(/application\/json/);
+    }
+  });
+});
+
 describe("x402 order", () => {
   it("validates before asking for payment", async () => {
     expect((await post("/print", { name: "x" })).status).toBe(400);
