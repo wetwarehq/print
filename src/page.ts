@@ -80,7 +80,7 @@ document.getElementById("copy").onclick=async function(){
 <li><b>Or pay ${env.PRICE_AUD} AUD</b>: send the same body to /print/payid, then pay PayID ${esc(env.PAYID)} with the order id as the reference.</li>
 <li><b>Collect</b>: check GET /print/&lt;id&gt;. When it says ready, the pickup note says when and where.</li>
 </ol>
-<p>Questions? DM <a href="${X_URL}">@wetwarehq on X</a>. Printed by hand in Sydney on business days. Not affiliated with the NeurIPS Foundation.</p>
+<p>Questions? DM <a href="${X_URL}">@wetwarehq on X</a>. Printed on the same day in Sydney, at a press nearby. Not affiliated with the NeurIPS Foundation.</p>
 </body>
 </html>`;
 }
