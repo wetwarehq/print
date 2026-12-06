@@ -1,3 +1,4 @@
+import { botTxt } from "./docs";
 import { BOARDS, MAX_UPLOAD_BYTES, PAPER, PICKUP_DATES, REPO } from "./config";
 
 export const wantsHtml = (accept: string | undefined) =>
@@ -13,6 +14,7 @@ export function docsPage(env: Env): string {
   const [mw, mh] = BOARDS.main.cm;
   const [ww, wh] = BOARDS.workshop.cm;
   const mb = MAX_UPLOAD_BYTES / 1024 / 1024;
+  const bot = JSON.stringify(botTxt(env)).replace(/</g, "\\u003c");
   return `<!doctype html>
 <html lang="en">
 <head>
@@ -32,6 +34,7 @@ h1,h2{font-weight:400;border-bottom:1px solid #a2a9b1;line-height:1.3;margin:1.2
 h1{font-size:2rem;margin-top:.3em}h2{font-size:1.45rem}
 table{float:right;width:20rem;margin:0 0 1rem 1.5rem;border:1px solid #a2a9b1;background:#f8f9fa;font-size:.875rem;line-height:1.45;border-spacing:0;padding:.3rem}
 td{vertical-align:top;padding:.2rem .4rem}td:first-child{font-weight:700;white-space:nowrap}
+button{font:inherit;font-size:.95rem;padding:.45rem .9rem;border:1px solid #a2a9b1;border-radius:2px;background:#f8f9fa;color:#202122;cursor:pointer}
 img{width:100%;height:auto;display:block}
 pre{font:.8rem/1.5 Menlo,Consolas,monospace;background:#f8f9fa;border:1px solid #eaecf0;padding:.6rem .8rem;white-space:pre-wrap;overflow-wrap:anywhere}
 ol{padding-left:1.4rem}li{margin:.4rem 0}
@@ -42,6 +45,14 @@ p:last-child{clear:both;border-top:1px solid #a2a9b1;padding-top:.5rem;font-size
 <body>
 <h1>wetware print 🦋</h1>
 <p><b>wetware print</b> prints conference posters for <a href="https://neurips-sydney-2026.netlify.app/">NeurIPS 2026 Sydney</a>. You or your agent send a PDF and pay over HTTP. The poster is printed in Sydney and collected at ICC Sydney.</p>
+<p><button id="copy" type="button">Copy bot.txt</button> Paste the full agent instructions into your agent.</p>
+<script>
+const bot=${bot};
+document.getElementById("copy").onclick=async function(){
+  try{await navigator.clipboard.writeText(bot)}catch(e){const t=document.createElement("textarea");t.value=bot;document.body.append(t);t.select();document.execCommand("copy");t.remove()}
+  this.textContent="Copied";setTimeout(()=>this.textContent="Copy bot.txt",2000);
+};
+</script>
 <table>
 <tr><td colspan="2"><img src="/print/static/hero.jpg" alt="Monarch butterflies around the NeurIPS logo" width="1024" height="1024"></td></tr>
 <tr><td>Poster</td><td>A0, ${PAPER}</td></tr>

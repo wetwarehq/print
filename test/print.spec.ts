@@ -122,6 +122,9 @@ describe("docs page", () => {
     expect(body).toContain("50 USDC");
     expect(body).toContain("+61466686452");
     expect(body).toContain("https://x.com/wetwarehq");
+    expect(body).toContain("Copy bot.txt");
+    const bot = await (await call("/bot.txt")).text();
+    expect(body).toContain(JSON.stringify(bot).replace(/</g, "\\u003c"));
     for (const accept of [undefined, "*/*", "application/json", "application/json, text/html"]) {
       const res = await call("/print", accept ? { headers: { Accept: accept } } : {});
       expect(res.headers.get("content-type")).toMatch(/application\/json/);
