@@ -20,7 +20,7 @@ export function docsPage(env: Env): string {
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#ffffff">
 <link rel="icon" href="/print/static/icon.png" type="image/png">
-<title>wetware print – NeurIPS 2026 Sydney poster printing</title>
+<title>🦋 wetware print – NeurIPS 2026 Sydney poster printing</title>
 <meta name="description" content="Order an A0 NeurIPS poster over HTTP. ${env.PRICE_USDC} USDC via x402 or ${env.PRICE_AUD} AUD by PayID, collected at ICC Sydney.">
 <link rel="alternate" type="text/plain" href="${env.ORIGIN}/bot.txt">
 <link rel="alternate" type="application/json" href="${base}">
@@ -40,7 +40,7 @@ p:last-child{clear:both;border-top:1px solid #a2a9b1;padding-top:.5rem;font-size
 </style>
 </head>
 <body>
-<h1>wetware print</h1>
+<h1>wetware print 🦋</h1>
 <p><b>wetware print</b> prints conference posters for <a href="https://neurips-sydney-2026.netlify.app/">NeurIPS 2026 Sydney</a>. You or your agent send a PDF and pay over HTTP. The poster is printed in Sydney and collected at ICC Sydney.</p>
 <table>
 <tr><td colspan="2"><img src="/print/static/hero.jpg" alt="Monarch butterflies around the NeurIPS logo" width="1024" height="1024"></td></tr>
