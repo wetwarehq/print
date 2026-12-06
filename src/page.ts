@@ -45,13 +45,13 @@ p:last-child{clear:both;border-top:1px solid #a2a9b1;padding-top:.5rem;font-size
 </head>
 <body>
 <h1>print <img src="/print/static/butterfly.svg" alt="🦋" width="32" height="32"></h1>
-<p><b>print</b> prints conference posters for <a href="https://neurips-sydney-2026.netlify.app/">NeurIPS 2026 Sydney</a>. You or your agent send a PDF and pay over HTTP. The poster is printed in Sydney and collected at ICC Sydney.</p>
-<p><button id="copy" type="button">Copy bot.txt</button> Paste the full agent instructions into your agent.</p>
+<p><b>print</b> prints conference posters for <a href="https://neurips-sydney-2026.netlify.app/">NeurIPS 2026 Sydney</a>. You or your agent send a PDF and pay over HTTP. The poster is printed within 2 hours and collected at ICC Sydney.</p>
+<p><button id="copy" type="button">Copy instructions for agent</button></p>
 <script>
 const bot=${bot};
 document.getElementById("copy").onclick=async function(){
   try{await navigator.clipboard.writeText(bot)}catch(e){const t=document.createElement("textarea");t.value=bot;document.body.append(t);t.select();document.execCommand("copy");t.remove()}
-  this.textContent="Copied";setTimeout(()=>this.textContent="Copy bot.txt",2000);
+  this.textContent="Copied";setTimeout(()=>this.textContent="Copy instructions for agent",2000);
 };
 </script>
 <table>
