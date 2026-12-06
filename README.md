@@ -85,6 +85,22 @@ curl -X POST -H "Authorization: Bearer $PRINT_ADMIN_TOKEN" -H 'Content-Type: app
 
 Uploaded PDFs are deleted from R2 after 30 days.
 
+## Monitoring
+
+`monitor/` is a separate Worker, `print-monitor`, so it keeps running when `print` is down. A cron runs every 5 minutes and checks:
+
+- `GET /print` lists both payTo addresses
+- `GET /bot.txt` is served
+- `PUT /print/upload`, then `POST /print` returns 402 with x402 v2 offers of 50 USDC on Base and Solana to the right addresses
+- the facilitator's `/supported` endpoint still offers exact v2 on both networks
+
+A check that fails twice in a row posts to the Discord webhook in `DISCORD_WEBHOOK_URL`. A recovery post follows when it passes again. State lives in the KV namespace `print-monitor`, and each run's results are written to the Worker logs.
+
+```sh
+pnpm monitor:deploy
+wrangler secret put DISCORD_WEBHOOK_URL -c monitor/wrangler.jsonc
+```
+
 ## Development
 
 Cloudflare Worker (Hono, `@x402/hono`), orders in a SQLite Durable Object, uploads in R2 (`print-posters`), per-IP rate limits (60 req/min, 5 uploads/min).

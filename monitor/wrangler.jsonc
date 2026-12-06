@@ -1,0 +1,22 @@
+{
+  "$schema": "../node_modules/wrangler/config-schema.json",
+  "name": "print-monitor",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-12-01",
+  // route subrequests over the public internet so getwetware.xyz/print hits the print Worker
+  "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
+  "observability": { "enabled": true, "traces": { "enabled": true } },
+  "workers_dev": false,
+  "preview_urls": false,
+  "triggers": { "crons": ["*/5 * * * *"] },
+  "kv_namespaces": [{ "binding": "STATE", "id": "a4f1cd00644a4115b89e641a6cf437a6" }],
+  "vars": {
+    "TARGET": "https://getwetware.xyz",
+    "FACILITATOR_URL": "https://facilitator.payai.network",
+    "PRICE_ATOMIC": "50000000",
+    "PAY_TO_EVM": "0x88A177F34a005B25Cd52D76b1Cc1440E66069F9c",
+    "PAY_TO_SVM": "CMh6Hc5koFPgoqh9zPqw9svfYKqyU1enyATdNXG4gbj5",
+    "EVM_NETWORK": "eip155:8453",
+    "SVM_NETWORK": "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp"
+  }
+}
