@@ -1,3 +1,4 @@
+import { heartbeatMessage, orderChanges, type OrderSummary, type Seen } from "./orders";
 import { nextState, type Result, type State } from "./state";
 
 const TIMEOUT_MS = 20_000;
@@ -90,18 +91,45 @@ export async function checkAll(env: Env): Promise<Result[]> {
   ]);
 }
 
+// Post as the Discord bot; fall back to the channel webhook if the bot can't reach the channel.
 async function alert(env: Env, content: string) {
+  const body = JSON.stringify({ content: content.slice(0, 2000), allowed_mentions: { parse: [] } });
+  const headers = { "Content-Type": "application/json" };
+  if (env.DISCORD_BOT_TOKEN && env.DISCORD_CHANNEL_ID) {
+    const res = await get(`https://discord.com/api/v10/channels/${env.DISCORD_CHANNEL_ID}/messages`, {
+      method: "POST",
+      headers: { ...headers, Authorization: `Bot ${env.DISCORD_BOT_TOKEN}` },
+      body,
+    });
+    if (res.ok) return;
+    console.error("discord bot post failed, using webhook", res.status, await res.text());
+  }
   if (!env.DISCORD_WEBHOOK_URL) return;
-  const res = await get(env.DISCORD_WEBHOOK_URL, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ content: content.slice(0, 2000), allowed_mentions: { parse: [] } }),
+  const res = await get(env.DISCORD_WEBHOOK_URL, { method: "POST", headers, body });
+  if (!res.ok) console.error("discord webhook post failed", res.status, await res.text());
+}
+
+async function orderHeartbeat(env: Env) {
+  if (!env.PRINT_ADMIN_TOKEN) return;
+  const res = await get(`${env.TARGET}/print/admin/orders`, {
+    headers: { Authorization: `Bearer ${env.PRINT_ADMIN_TOKEN}` },
   });
-  if (!res.ok) console.error("discord alert failed", res.status, await res.text());
+  if (!res.ok) {
+    console.error("order heartbeat failed", res.status);
+    return;
+  }
+  const { orders } = (await res.json()) as { orders: OrderSummary[] };
+  const prev = await env.STATE.get<Seen>("orders", "json");
+  const { seen, lines } = orderChanges(prev, orders);
+  console.log(JSON.stringify({ heartbeat: { orders: orders.length, changes: lines.length } }));
+  const message = heartbeatMessage(lines, orders);
+  if (message) await alert(env, message);
+  if (JSON.stringify(seen) !== JSON.stringify(prev)) await env.STATE.put("orders", JSON.stringify(seen));
 }
 
 export default {
-  async scheduled(controller, env) {
+  async scheduled(controller, env, ctx) {
+    ctx.waitUntil(orderHeartbeat(env).catch((err) => console.error("order heartbeat failed", err)));
     const results = await checkAll(env);
     console.log(JSON.stringify({ results }));
     const prev = (await env.STATE.get<State>("state", "json")) ?? { pending: [], alerted: [] };

@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { heartbeatMessage, orderChanges, type OrderSummary } from "../monitor/src/orders";
 import { nextState } from "../monitor/src/state";
 
 const r = (name: string, ok: boolean) => ({ name, ok, detail: ok ? "ok" : `${name} broke`, ms: 1 });
@@ -30,5 +31,32 @@ describe("monitor state", () => {
     const b = nextState(a.state, [r("facilitator", true)], "2026-12-06T00:05:00.000Z");
     expect(a.message).toBeNull();
     expect(b.message).toBeNull();
+  });
+});
+
+const order = (id: string, status: string, created: string): OrderSummary => ({
+  id, status, created, size: "A0", orientation: "landscape", track: "main", name: "Ada",
+  payment: { method: "payid", amount: 75, currency: "AUD" },
+});
+
+describe("order heartbeat", () => {
+  it("baselines silently, then reports new orders and status changes", () => {
+    const a = order("a", "awaiting_payment", "2026-12-07T00:00:00Z");
+    const first = orderChanges(null, [a]);
+    expect(first.lines).toEqual([]);
+    expect(heartbeatMessage(first.lines, [a])).toBeNull();
+
+    const quiet = orderChanges(first.seen, [a]);
+    expect(quiet.lines).toEqual([]);
+
+    const b = order("b", "paid", "2026-12-07T01:00:00Z");
+    const paidA = { ...a, status: "paid" };
+    const next = orderChanges(quiet.seen, [b, paidA]);
+    expect(next.lines).toEqual([
+      "🔄 a: awaiting_payment → paid",
+      "🆕 b (paid): A0 landscape, main, Ada, 75 AUD via payid",
+    ]);
+    expect(heartbeatMessage(next.lines, [b, paidA])).toContain("Open: 2 paid");
+    expect(next.seen).toEqual({ a: "paid", b: "paid" });
   });
 });

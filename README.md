@@ -94,11 +94,15 @@ Uploaded PDFs are deleted from R2 after 30 days.
 - `PUT /print/upload`, then `POST /print` returns 402 with x402 v2 offers of 50 USDC on Base and Solana to the right addresses
 - the facilitator's `/supported` endpoint still offers exact v2 on both networks
 
-A check that fails twice in a row posts to the Discord webhook in `DISCORD_WEBHOOK_URL`. A recovery post follows when it passes again. State lives in the KV namespace `print-monitor`, and each run's results are written to the Worker logs.
+Each run also polls `GET /print/admin/orders` with `PRINT_ADMIN_TOKEN` and posts new orders and status changes, plus a count of open orders. The first run only records a baseline.
+
+Discord posts go out as the bot in `DISCORD_BOT_TOKEN` to channel `DISCORD_CHANNEL_ID`, falling back to the webhook in `DISCORD_WEBHOOK_URL` if the bot can't post. A check that fails twice in a row posts an alert. A recovery post follows when it passes again. State lives in the KV namespace `print-monitor`, and each run's results are written to the Worker logs.
 
 ```sh
 pnpm monitor:deploy
 wrangler secret put DISCORD_WEBHOOK_URL -c monitor/wrangler.jsonc
+wrangler secret put DISCORD_BOT_TOKEN -c monitor/wrangler.jsonc
+wrangler secret put PRINT_ADMIN_TOKEN -c monitor/wrangler.jsonc
 ```
 
 ## Development
