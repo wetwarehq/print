@@ -5,9 +5,11 @@
   "scripts": {
     "dev": "wrangler dev",
     "deploy": "wrangler deploy",
-    "check": "tsc --noEmit -p . && tsc --noEmit -p test",
+    "check": "tsc --noEmit -p . && tsc --noEmit -p test && tsc --noEmit -p monitor",
     "test": "vitest run",
-    "types": "wrangler types"
+    "types": "wrangler types",
+    "monitor:deploy": "wrangler deploy -c monitor/wrangler.jsonc",
+    "monitor:types": "cd monitor && wrangler types"
   },
   "dependencies": {
     "@x402/core": "~2.33.0",
