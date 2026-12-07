@@ -53,6 +53,13 @@ function email(c: C, o: Order, event: EmailEvent) {
   c.executionCtx.waitUntil(sendOrderEmail(c.env, o, event));
 }
 
+function notifyStatusUpdate(c: C, order: Order) {
+  if (order.status === "paid") {
+    alert(c, order, `**Paid: print order ${order.id}**\n${describe(order, c.env).split("\n").slice(1).join("\n")}`);
+  }
+  if (order.status !== "printing") email(c, order, order.status as EmailEvent);
+}
+
 function describe(o: Order, env: Env): string {
   const poster = "upload" in o.poster ? `${env.ORIGIN}/print/admin/orders/${o.id}/pdf` : o.poster.url;
   const paid =
@@ -264,32 +271,38 @@ app.post(
   async (c, next) => {
     c.set("orderId", newId());
     c.set("passphrase", newPassphrase());
-    await next();
-    if (c.res.status !== 201) return;
-    const settled = decodePaymentResponse(c.res.headers.get("payment-response"));
-    if (!settled?.transaction) return;
     const promo = c.get("promo");
-    const promoRedeemed = promo ? await store(c.env).redeemPromo(promo.hash, c.get("orderId")) : true;
-    if (promo && !promoRedeemed) {
-      console.error("promo already redeemed after payment", { orderId: c.get("orderId"), label: promo.label });
+    const hasPayment = Boolean(c.req.header("payment-signature") || c.req.header("x-payment"));
+    if (promo && hasPayment && !(await store(c.env).redeemPromo(promo.hash, c.get("orderId")))) {
+      throw new InputError("invalid_promo", "promo code is invalid or already used", 422);
     }
-    const order = buildOrder(c.get("orderId"), c.get("passphrase"), c.get("order"), "paid", {
-      method: "x402",
-      amount: c.get("usdcPrice"),
-      currency: "USDC",
-      network: settled.network,
-      transaction: settled.transaction,
-      payer: settled.payer,
-      ...(promo && { promo: promo.label }),
-    });
+    let settled = false;
     try {
-      await store(c.env).create(order);
-    } catch (err) {
-      console.error("ORDER NOT STORED AFTER SETTLEMENT", JSON.stringify(order), err);
-      throw err;
+      await next();
+      if (c.res.status !== 201) return;
+      const payment = decodePaymentResponse(c.res.headers.get("payment-response"));
+      if (!payment?.transaction) return;
+      settled = true;
+      const order = buildOrder(c.get("orderId"), c.get("passphrase"), c.get("order"), "paid", {
+        method: "x402",
+        amount: c.get("usdcPrice"),
+        currency: "USDC",
+        network: payment.network,
+        transaction: payment.transaction,
+        payer: payment.payer,
+        ...(promo && { promo: promo.label }),
+      });
+      try {
+        await store(c.env).create(order);
+      } catch (err) {
+        console.error("ORDER NOT STORED AFTER SETTLEMENT", JSON.stringify(order), err);
+        throw err;
+      }
+      alert(c, order, describe(order, c.env));
+      email(c, order, "created");
+    } finally {
+      if (promo && hasPayment && !settled) await store(c.env).releasePromo(c.get("orderId"));
     }
-    alert(c, order, `${describe(order, c.env)}${promo && !promoRedeemed ? ` (promo already used: ${promo.label})` : ""}`);
-    email(c, order, "created");
   },
   (c, next) => x402(c.env, c.get("usdcPrice"))(c, next),
   (c) => {
@@ -342,11 +355,16 @@ app.post("/print/checkout", jsonLimit, validateOrder, resolveCardPromo, async (c
     currency: c.env.STRIPE_CURRENCY,
     ...(promo && { promo: promo.label }),
   });
-  const session = await createCheckout(
-    c.env,
-    order,
-    promo ? { hash: promo.hash, stripeId: promo.stripeId! } : undefined,
-  );
+  if (promo && !(await store(c.env).redeemPromo(promo.hash, order.id))) {
+    throw new InputError("invalid_promo", "promo code is invalid or already used", 422);
+  }
+  let session: { id: string; url: string; amount: string };
+  try {
+    session = await createCheckout(c.env, order, promo ? { hash: promo.hash, stripeId: promo.stripeId! } : undefined);
+  } catch (err) {
+    if (promo) await store(c.env).releasePromo(order.id);
+    throw err;
+  }
   order.payment.amount = session.amount;
   order.payment.checkout_url = session.url;
   await store(c.env).create(order);
@@ -375,12 +393,27 @@ app.post("/print/stripe/webhook", async (c) => {
     data: { object: { id: string; payment_status?: string; payment_intent?: string; metadata?: { order?: string; promo?: string } } };
   };
   const session = event.data.object;
+  const id = session.metadata?.order;
+  const orders = store(c.env);
+  if (event.type === "checkout.session.expired" || event.type === "checkout.session.async_payment_failed") {
+    if (!id) return c.json({ received: true });
+    const current = await orders.get(id);
+    if (current?.payment.method === "stripe" && current.status === "awaiting_payment") {
+      const updated = await orders.update(id, "awaiting_payment", {
+        status: "cancelled",
+        pickup_note: event.type === "checkout.session.expired" ? "checkout expired" : "checkout payment failed",
+      });
+      if (updated) {
+        await orders.releasePromo(id);
+        notifyStatusUpdate(c, updated);
+      }
+    }
+    return c.json({ received: true });
+  }
   const paid =
     (event.type === "checkout.session.completed" && session.payment_status === "paid") ||
     event.type === "checkout.session.async_payment_succeeded";
-  const id = session.metadata?.order;
   if (!paid || !id) return c.json({ received: true });
-  const orders = store(c.env);
   const current = await orders.get(id);
   if (!current || current.payment.method !== "stripe" || current.status !== "awaiting_payment") return c.json({ received: true });
   const updated = await orders.update(id, "awaiting_payment", {
@@ -388,11 +421,13 @@ app.post("/print/stripe/webhook", async (c) => {
     payment: { ...current.payment, transaction: session.payment_intent ?? session.id },
   });
   if (updated) {
-    if (session.metadata?.promo && !(await orders.redeemPromo(session.metadata.promo, id))) {
-      console.error("promo already redeemed after payment", { orderId: id });
+    if (session.metadata?.promo) {
+      const promo = await orders.promo(session.metadata.promo);
+      if (promo?.used_by !== id && !(await orders.redeemPromo(session.metadata.promo, id))) {
+        console.error("promo already redeemed after payment", { orderId: id });
+      }
     }
-    alert(c, updated, `**Paid: print order ${updated.id}**\n${describe(updated, c.env).split("\n").slice(1).join("\n")}`);
-    email(c, updated, "paid");
+    notifyStatusUpdate(c, updated);
   }
   return c.json({ received: true });
 });
@@ -528,8 +563,8 @@ app.post("/print/:id/status", admin, jsonLimit, async (c) => {
     ...(pickupNote !== undefined ? { pickup_note: pickupNote } : {}),
   });
   if (!updated) return fail(c, 409, "conflict", "order changed, retry");
-  if (next === "paid") alert(c, updated, `**Paid: print order ${updated.id}**\n${describe(updated, c.env).split("\n").slice(1).join("\n")}`);
-  if (next !== "printing") email(c, updated, next as EmailEvent);
+  if (current.status === "awaiting_payment" && next === "cancelled") await orders.releasePromo(current.id);
+  notifyStatusUpdate(c, updated);
   return c.json(updated);
 });
 

@@ -100,7 +100,22 @@ export class Orders extends DurableObject<Env> {
     return cursor.rowsWritten > 0;
   }
 
-  listPromos(): { label: string; price: string; created: string; used_by: string | null; used_at: string | null; card: boolean }[] {
+  releasePromo(orderId: string): boolean {
+    return this.ctx.storage.sql.exec(
+      "UPDATE promos SET used_by = NULL, used_at = NULL WHERE used_by = ?",
+      orderId,
+    ).rowsWritten > 0;
+  }
+
+  listPromos(): {
+    label: string;
+    price: string;
+    created: string;
+    used_by: string | null;
+    used_at: string | null;
+    card: boolean;
+    state: "unused" | "held" | "used";
+  }[] {
     const rows = this.ctx.storage.sql
       .exec<{
         label: string;
@@ -109,9 +124,18 @@ export class Orders extends DurableObject<Env> {
         used_by: string | null;
         used_at: string | null;
         stripe_id: string | null;
-      }>("SELECT label, price, created, used_by, used_at, stripe_id FROM promos ORDER BY created DESC, label")
+        order_status: string | null;
+      }>(
+        `SELECT p.label, p.price, p.created, p.used_by, p.used_at, p.stripe_id, o.status AS order_status
+         FROM promos p LEFT JOIN orders o ON o.id = p.used_by
+         ORDER BY p.created DESC, p.label`,
+      )
       .toArray();
-    return rows.map(({ stripe_id, ...promo }) => ({ ...promo, card: stripe_id !== null }));
+    return rows.map(({ stripe_id, order_status, ...promo }) => ({
+      ...promo,
+      card: stripe_id !== null,
+      state: promo.used_by === null ? "unused" : order_status === "awaiting_payment" ? "held" : "used",
+    }));
   }
 
   create(order: Order): boolean {
