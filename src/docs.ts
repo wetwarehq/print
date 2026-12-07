@@ -59,7 +59,9 @@ export function offer(env: Env) {
       size: `one of ${Object.keys(SIZES).join(", ")}; default A0 for main, A1 for workshop`,
       orientation: "landscape | portrait; default landscape for main, portrait for workshop",
       pickup_date: `YYYY-MM-DD between ${PICKUP_DATES[0]} and ${PICKUP_DATES[1]}, optional`,
-      promo_code: "optional, single-use promotion code; x402 only",
+      promo_code: card
+        ? "optional, single-use promotion code; x402 (POST /print) or card (POST /print/checkout), not PayID"
+        : "optional, single-use promotion code; x402 (POST /print) only, not PayID",
       notes: "string, optional",
     },
     statuses: STATUSES,
@@ -102,7 +104,7 @@ Content-Type: application/json
 {"name":"Ada Lovelace","contact":"ada@example.com","pdf":"https://example.com/poster.pdf",
  "track":"main","size":"A0","pickup_date":"2026-12-08","notes":"Poster #1234"}
 
-Promotion code: if you were given one, add "promo_code":"WW-XXXX-XXXX" to the body. Codes are single-use, apply to x402 (POST /print) only, and the 402 states the discounted amount.
+Promotion code: if you were given one, add "promo_code":"WW-XXXX-XXXX" to the body. Codes are single-use, apply to x402 (POST /print)${card ? " or card (POST /print/checkout), not PayID, and the 402 or the Stripe checkout page states the discounted amount." : " only, not PayID, and the 402 states the discounted amount."}
 
 The first response is HTTP 402 with a PAYMENT-REQUIRED header (x402 v2).
 Sign one of the accepted requirements and repeat the identical request with a

@@ -31,6 +31,7 @@ async function discordBody(req: Request) {
 const emails: any[] = [];
 const stripe: URLSearchParams[] = [];
 const ops: any[] = [];
+let stripeAmountTotal = 5000;
 let botOk = true;
 const facilitator: { verify: unknown[]; settle: unknown[]; settleOk: boolean } = { verify: [], settle: [], settleOk: true };
 
@@ -41,6 +42,7 @@ beforeEach(() => {
   emails.length = 0;
   ops.length = 0;
   stripe.length = 0;
+  stripeAmountTotal = 5000;
   vi.spyOn(env.EMAIL, "send").mockImplementation(async (m: any) => {
     (m.to === "hellowetware@gmail.com" ? ops : emails).push(m);
     return { messageId: "m1" };
@@ -88,7 +90,7 @@ beforeEach(() => {
     if (url.origin === "https://api.stripe.com") {
       expect(req.headers.get("authorization")).toBe("Bearer sk_test_x");
       stripe.push(new URLSearchParams(await req.text()));
-      return Response.json({ id: "cs_test_1", url: "https://checkout.stripe.com/c/pay/cs_test_1" });
+      return Response.json({ id: "cs_test_1", url: "https://checkout.stripe.com/c/pay/cs_test_1", amount_total: stripeAmountTotal });
     }
     if (url.hostname === "discord.com") {
       if (url.pathname === "/api/v10/channels/1578979746060959784/messages") {
@@ -128,6 +130,12 @@ const post = (path: string, body: unknown, headers: Record<string, string> = {})
 
 const admin = { Authorization: "Bearer test-admin" };
 
+async function hashPromo(code: string): Promise<string> {
+  const normalized = code.toUpperCase().replace(/[\s-]/g, "");
+  const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(normalized)));
+  return Array.from(digest, (byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+
 async function payAndOrder(body: unknown) {
   const first = await post("/print", body);
   expect(first.status).toBe(402);
@@ -148,12 +156,16 @@ describe("docs", () => {
     const text = await bot.text();
     expect(text).toContain("50 USDC");
     expect(text).toContain('add "promo_code":"WW-XXXX-XXXX"');
+    expect(text).toContain("x402 (POST /print) or card (POST /print/checkout), not PayID");
+    expect(text).toContain("the 402 or the Stripe checkout page states the discounted amount");
     expect(text).not.toContain("30 USDC");
     expect(text).toContain("+61466686452");
     const offer = await call("/print");
     const json = (await offer.json()) as any;
     expect(json.price.x402).toEqual({ amount: "50", currency: "USDC" });
-    expect(json.order_schema.promo_code).toBe("optional, single-use promotion code; x402 only");
+    expect(json.order_schema.promo_code).toBe(
+      "optional, single-use promotion code; x402 (POST /print) or card (POST /print/checkout), not PayID",
+    );
     expect(json.payment.x402.networks.map((n: any) => n.payTo)).toEqual([
       "0x88A177F34a005B25Cd52D76b1Cc1440E66069F9c",
       "CMh6Hc5koFPgoqh9zPqw9svfYKqyU1enyATdNXG4gbj5",
@@ -168,7 +180,9 @@ describe("docs page", () => {
     expect(html.headers.get("vary")).toBe("Accept");
     const body = await html.text();
     expect(body).toContain("50 USDC");
-    expect(body).toContain('Have a promotion code? Add "promo_code" to the body.');
+    expect(body).toContain('Have a promotion code? Add "promo_code" to the body for x402 or card, not PayID.');
+    expect(body).toContain('name="promo_code" maxlength="32"');
+    expect(body).toContain('<button type="submit">Pay by card</button>');
     expect(body).toContain("+61466686452");
     expect(body).toContain("https://x.com/wetwarehq");
     expect(body).toContain("Copy instructions for agent");
@@ -191,6 +205,64 @@ describe("promo codes", () => {
     expect(new Set(codes.map((promo: any) => promo.code)).size).toBe(12);
     expect(codes.every((promo: any) => /^WW-[A-HJ-NP-Z2-9]{4}-[A-HJ-NP-Z2-9]{4}$/.test(promo.code))).toBe(true);
     expect(codes.every((promo: any) => promo.price === "30")).toBe(true);
+  });
+
+  it("links Stripe promotion IDs with admin auth and reports missing codes", async () => {
+    const generated = await post("/print/admin/promos", { count: 1 }, admin);
+    const [{ code, label }] = ((await generated.json()) as any).codes;
+    const links = [
+      { code, stripe_id: "promo_liveAbc123" },
+      { code: "unknown-code", stripe_id: "promo_liveMissing" },
+    ];
+    expect((await post("/print/admin/promos/stripe", { links })).status).toBe(401);
+    const response = await post("/print/admin/promos/stripe", { links }, admin);
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ linked: 1, missing: ["unknown-code"] });
+    const listed = await call("/print/admin/promos", { headers: admin });
+    const promo = ((await listed.json()) as any).promos.find((item: any) => item.label === label);
+    expect(promo.card).toBe(true);
+    expect(promo).not.toHaveProperty("stripe_id");
+
+    const invalid = await post("/print/admin/promos/stripe", { links: [{ code, stripe_id: "coupon_bad" }] }, admin);
+    expect(invalid.status).toBe(400);
+    expect(((await invalid.json()) as any).error).toBe("invalid_field");
+    const malformed = await post("/print/admin/promos/stripe", { links: { code, stripe_id: "promo_badShape" } }, admin);
+    expect(malformed.status).toBe(400);
+    expect(((await malformed.json()) as any).error).toBe("invalid_field");
+  });
+
+  it("creates a discounted card checkout from a linked promo and stores Stripe's total", async () => {
+    const generated = await post("/print/admin/promos", { count: 1 }, admin);
+    const [{ code, label }] = ((await generated.json()) as any).codes;
+    await post("/print/admin/promos/stripe", { links: [{ code, stripe_id: "promo_liveCard30" }] }, admin);
+    stripeAmountTotal = 3000;
+
+    const response = await post("/print/checkout", order({ promo_code: code }));
+    expect(response.status).toBe(202);
+    const created = (await response.json()) as any;
+    const form = stripe[0]!;
+    expect(form.get("discounts[0][promotion_code]")).toBe("promo_liveCard30");
+    expect(form.get("metadata[promo]")).toBe(await hashPromo(code));
+    expect(created.message).toContain("pay 30 USD by card");
+    const stored = (await (await call(`/print/${created.id}`)).json()) as any;
+    expect(stored.payment).toMatchObject({ amount: "30", promo: label });
+    expect(discord[0]!.body).toMatchObject({ content: expect.stringContaining(`promo ${label}`) });
+  });
+
+  it("rejects unlinked and used codes at card checkout without calling Stripe", async () => {
+    const generated = await post("/print/admin/promos", { count: 2 }, admin);
+    const [unlinked, used] = ((await generated.json()) as any).codes;
+    settlementTx = "0x" + "ef".repeat(32);
+    expect((await payAndOrder(order({ promo_code: used.code }))).status).toBe(201);
+    const verifyCount = facilitator.verify.length;
+
+    for (const code of [unlinked.code, used.code]) {
+      const response = await post("/print/checkout", order({ promo_code: code }));
+      expect(response.status).toBe(422);
+      expect(((await response.json()) as any).error).toBe("invalid_promo");
+    }
+    expect(stripe).toHaveLength(0);
+    expect(facilitator.verify).toHaveLength(verifyCount);
   });
 
   it("discounts x402, redeems once, and rejects invalid codes before payment", async () => {
@@ -239,13 +311,10 @@ describe("promo codes", () => {
     expect(facilitator.verify).toHaveLength(verifyCount);
   });
 
-  it("rejects promo codes for PayID and card orders", async () => {
+  it("rejects promo codes for PayID", async () => {
     const payid = await post("/print/payid", order({ promo_code: "WW-AAAA-AAAA" }));
     expect(payid.status).toBe(422);
     expect(((await payid.json()) as any).error).toBe("invalid_field");
-    const card = await post("/print/checkout", order({ promo_code: "WW-AAAA-AAAA" }));
-    expect(card.status).toBe(422);
-    expect(((await card.json()) as any).error).toBe("invalid_field");
     const tooLong = await post("/print", order({ promo_code: "x".repeat(33) }));
     expect(tooLong.status).toBe(400);
     expect(((await tooLong.json()) as any).error).toBe("invalid_field");
@@ -469,6 +538,37 @@ describe("card order (Stripe Checkout)", () => {
     const alerts = discord.length;
     expect((await stripeEvent({ type: "checkout.session.completed", data: { object: session } })).status).toBe(200);
     expect(discord.length).toBe(alerts);
+  });
+
+  it("redeems a promo from the signed webhook before a later x402 request", async () => {
+    const generated = await post("/print/admin/promos", { count: 1 }, admin);
+    const [{ code, label }] = ((await generated.json()) as any).codes;
+    await post("/print/admin/promos/stripe", { links: [{ code, stripe_id: "promo_liveWebhook30" }] }, admin);
+    stripeAmountTotal = 3000;
+
+    const response = await post("/print/checkout", order({ promo_code: code }));
+    expect(response.status).toBe(202);
+    const created = (await response.json()) as any;
+    const promoHash = stripe[0]!.get("metadata[promo]")!;
+    const session = {
+      id: "cs_test_1",
+      payment_status: "paid",
+      payment_intent: "pi_promo",
+      metadata: { order: created.id, promo: promoHash },
+    };
+    expect((await stripeEvent({ type: "checkout.session.completed", data: { object: session } })).status).toBe(200);
+    const paid = (await (await call(`/print/${created.id}`)).json()) as any;
+    expect(paid.status).toBe("paid");
+    expect(paid.payment.promo).toBe(label);
+    const listed = await call("/print/admin/promos", { headers: admin });
+    const promo = ((await listed.json()) as any).promos.find((item: any) => item.label === label);
+    expect(promo.used_by).toBe(created.id);
+
+    const verifyCount = facilitator.verify.length;
+    const reused = await post("/print", order({ promo_code: code }));
+    expect(reused.status).toBe(422);
+    expect(((await reused.json()) as any).error).toBe("invalid_promo");
+    expect(facilitator.verify).toHaveLength(verifyCount);
   });
 
   it("is hidden and refused when CARD is off", async () => {

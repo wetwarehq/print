@@ -48,9 +48,14 @@ export class Orders extends DurableObject<Env> {
           price TEXT NOT NULL,
           created TEXT NOT NULL,
           used_by TEXT,
-          used_at TEXT
+          used_at TEXT,
+          stripe_id TEXT
         );
       `);
+      const promoColumns = this.ctx.storage.sql.exec<{ name: string }>("PRAGMA table_info(promos)").toArray();
+      if (!promoColumns.some((column) => column.name === "stripe_id")) {
+        this.ctx.storage.sql.exec("ALTER TABLE promos ADD COLUMN stripe_id TEXT");
+      }
     });
   }
 
@@ -67,14 +72,22 @@ export class Orders extends DurableObject<Env> {
     }
   }
 
-  promo(hash: string): { label: string; price: string; used_by: string | null } | null {
+  promo(hash: string): { label: string; price: string; used_by: string | null; stripe_id: string | null } | null {
     const row = this.ctx.storage.sql
-      .exec<{ label: string; price: string; used_by: string | null }>(
-        "SELECT label, price, used_by FROM promos WHERE hash = ?",
+      .exec<{ label: string; price: string; used_by: string | null; stripe_id: string | null }>(
+        "SELECT label, price, used_by, stripe_id FROM promos WHERE hash = ?",
         hash,
       )
       .toArray()[0];
     return row ?? null;
+  }
+
+  linkPromo(hash: string, stripeId: string): boolean {
+    return this.ctx.storage.sql.exec(
+      "UPDATE promos SET stripe_id = ? WHERE hash = ?",
+      stripeId,
+      hash,
+    ).rowsWritten > 0;
   }
 
   redeemPromo(hash: string, orderId: string): boolean {
@@ -87,12 +100,18 @@ export class Orders extends DurableObject<Env> {
     return cursor.rowsWritten > 0;
   }
 
-  listPromos(): { label: string; price: string; created: string; used_by: string | null; used_at: string | null }[] {
-    return this.ctx.storage.sql
-      .exec<{ label: string; price: string; created: string; used_by: string | null; used_at: string | null }>(
-        "SELECT label, price, created, used_by, used_at FROM promos ORDER BY created DESC, label",
-      )
+  listPromos(): { label: string; price: string; created: string; used_by: string | null; used_at: string | null; card: boolean }[] {
+    const rows = this.ctx.storage.sql
+      .exec<{
+        label: string;
+        price: string;
+        created: string;
+        used_by: string | null;
+        used_at: string | null;
+        stripe_id: string | null;
+      }>("SELECT label, price, created, used_by, used_at, stripe_id FROM promos ORDER BY created DESC, label")
       .toArray();
+    return rows.map(({ stripe_id, ...promo }) => ({ ...promo, card: stripe_id !== null }));
   }
 
   create(order: Order): boolean {

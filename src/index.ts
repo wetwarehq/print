@@ -16,7 +16,7 @@ import { checkPoster, InputError, normalizePromoCode, parseOrder, startsWithPdf,
 
 export { Orders } from "./orders";
 
-type PromoSelection = { hash: string; label: string };
+type PromoSelection = { hash: string; label: string; stripeId?: string };
 type Vars = { order: OrderInput; orderId: string; passphrase: string; usdcPrice: string; promo: PromoSelection | null };
 type C = Context<{ Bindings: Env; Variables: Vars }>;
 
@@ -59,7 +59,7 @@ function describe(o: Order, env: Env): string {
     o.payment.method === "x402"
       ? `${o.payment.amount} ${o.payment.currency} on ${o.payment.network} tx ${o.payment.transaction}${o.payment.promo ? ` (promo ${o.payment.promo})` : ""}`
       : o.payment.method === "stripe"
-        ? `${o.status === "awaiting_payment" ? "awaiting " : ""}${o.payment.amount} ${o.payment.currency.toUpperCase()} by card (Stripe)${o.payment.transaction ? ` ${o.payment.transaction}` : ""}`
+        ? `${o.status === "awaiting_payment" ? "awaiting " : ""}${o.payment.amount} ${o.payment.currency.toUpperCase()} by card (Stripe)${o.payment.promo ? ` (promo ${o.payment.promo})` : ""}${o.payment.transaction ? ` ${o.payment.transaction}` : ""}`
         : `${o.status === "awaiting_payment" ? "awaiting " : ""}${o.payment.amount} ${o.payment.currency} by PayID, reference ${o.id}`;
   return [
     `**New print order ${o.id}** (${o.status})`,
@@ -151,6 +151,22 @@ const rejectPromoForOtherPayment: MiddlewareHandler<{ Bindings: Env; Variables: 
   if (c.get("order").promo_code !== null) {
     throw new InputError("invalid_field", "promo_code only applies to x402 orders (POST /print)", 422);
   }
+  await next();
+};
+
+const resolveCardPromo: MiddlewareHandler<{ Bindings: Env; Variables: Vars }> = async (c, next) => {
+  const code = c.get("order").promo_code;
+  if (code === null) {
+    c.set("promo", null);
+    await next();
+    return;
+  }
+  const hash = await promoHash(code);
+  const found = await store(c.env).promo(hash);
+  if (!found || found.used_by !== null || !found.stripe_id) {
+    throw new InputError("invalid_promo", "promo code is invalid or already used", 422);
+  }
+  c.set("promo", { hash, label: found.label, stripeId: found.stripe_id });
   await next();
 };
 
@@ -317,14 +333,21 @@ app.post("/print/payid", jsonLimit, validateOrder, rejectPromoForOtherPayment, a
   );
 });
 
-app.post("/print/checkout", jsonLimit, validateOrder, rejectPromoForOtherPayment, async (c) => {
+app.post("/print/checkout", jsonLimit, validateOrder, resolveCardPromo, async (c) => {
   if (!cardOn(c.env)) return fail(c, 503, "card_unavailable", "card payment is not configured; use x402 or /print/payid");
+  const promo = c.get("promo");
   const order = buildOrder(newId(), newPassphrase(), c.get("order"), "awaiting_payment", {
     method: "stripe",
     amount: c.env.STRIPE_PRICE,
     currency: c.env.STRIPE_CURRENCY,
+    ...(promo && { promo: promo.label }),
   });
-  const session = await createCheckout(c.env, order);
+  const session = await createCheckout(
+    c.env,
+    order,
+    promo ? { hash: promo.hash, stripeId: promo.stripeId! } : undefined,
+  );
+  order.payment.amount = session.amount;
   order.payment.checkout_url = session.url;
   await store(c.env).create(order);
   alert(c, order, describe(order, c.env));
@@ -349,7 +372,7 @@ app.post("/print/stripe/webhook", async (c) => {
   }
   const event = JSON.parse(payload) as {
     type: string;
-    data: { object: { id: string; payment_status?: string; payment_intent?: string; metadata?: { order?: string } } };
+    data: { object: { id: string; payment_status?: string; payment_intent?: string; metadata?: { order?: string; promo?: string } } };
   };
   const session = event.data.object;
   const paid =
@@ -365,6 +388,9 @@ app.post("/print/stripe/webhook", async (c) => {
     payment: { ...current.payment, transaction: session.payment_intent ?? session.id },
   });
   if (updated) {
+    if (session.metadata?.promo && !(await orders.redeemPromo(session.metadata.promo, id))) {
+      console.error("promo already redeemed after payment", { orderId: id });
+    }
     alert(c, updated, `**Paid: print order ${updated.id}**\n${describe(updated, c.env).split("\n").slice(1).join("\n")}`);
     email(c, updated, "paid");
   }
@@ -416,6 +442,45 @@ app.post("/print/admin/promos", admin, jsonLimit, async (c) => {
     await Promise.all(codes.map(async ({ code, label, price }) => ({ hash: await promoHash(code), label, price }))),
   );
   return c.json({ codes });
+});
+
+app.post("/print/admin/promos/stripe", admin, jsonLimit, async (c) => {
+  let value: unknown;
+  try {
+    value = await c.req.json();
+  } catch {
+    throw new InputError("invalid_field", "body must contain links");
+  }
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    throw new InputError("invalid_field", "body must contain links");
+  }
+  const links = (value as Record<string, unknown>).links;
+  if (!Array.isArray(links) || links.length < 1 || links.length > 50) {
+    throw new InputError("invalid_field", "links must contain between 1 and 50 entries");
+  }
+  const entries = links.map((entry) => {
+    if (!entry || typeof entry !== "object" || Array.isArray(entry)) {
+      throw new InputError("invalid_field", "each link must contain code and stripe_id");
+    }
+    const { code, stripe_id } = entry as Record<string, unknown>;
+    if (
+      typeof code !== "string" ||
+      code.length < 1 ||
+      code.length > 32 ||
+      typeof stripe_id !== "string" ||
+      !/^promo_[A-Za-z0-9]+$/.test(stripe_id)
+    ) {
+      throw new InputError("invalid_field", "each link must contain a valid code and Stripe promotion-code ID");
+    }
+    return { code, stripe_id };
+  });
+  let linked = 0;
+  const missing: string[] = [];
+  for (const { code, stripe_id } of entries) {
+    if (await store(c.env).linkPromo(await promoHash(code), stripe_id)) linked++;
+    else missing.push(code);
+  }
+  return c.json({ linked, missing });
 });
 
 app.get("/print/admin/promos", admin, async (c) => c.json({ promos: await store(c.env).listPromos() }));

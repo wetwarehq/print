@@ -5,7 +5,11 @@ const API = "https://api.stripe.com/v1";
 
 export const cardOn = (env: Env) => (env.CARD as string) === "on" && !!env.STRIPE_SECRET_KEY;
 
-export async function createCheckout(env: Env, o: Order): Promise<{ id: string; url: string }> {
+export async function createCheckout(
+  env: Env,
+  o: Order,
+  promo?: { hash: string; stripeId: string },
+): Promise<{ id: string; url: string; amount: string }> {
   const amount = Math.round(Number(env.STRIPE_PRICE) * 100);
   const form = new URLSearchParams({
     mode: "payment",
@@ -21,6 +25,10 @@ export async function createCheckout(env: Env, o: Order): Promise<{ id: string; 
     success_url: `${env.ORIGIN}/print?order=${o.id}&paid=1`,
     cancel_url: `${env.ORIGIN}/print?order=${o.id}`,
   });
+  if (promo) {
+    form.set("discounts[0][promotion_code]", promo.stripeId);
+    form.set("metadata[promo]", promo.hash);
+  }
   if (isEmail(o.contact)) form.set("customer_email", o.contact);
   const res = await fetch(`${API}/checkout/sessions`, {
     method: "POST",
@@ -31,9 +39,11 @@ export async function createCheckout(env: Env, o: Order): Promise<{ id: string; 
     },
     body: form,
   });
-  const body = (await res.json()) as { id?: string; url?: string; error?: { message?: string } };
-  if (!res.ok || !body.id || !body.url) throw new Error(`stripe checkout failed: ${res.status} ${body.error?.message ?? ""}`);
-  return { id: body.id, url: body.url };
+  const body = (await res.json()) as { id?: string; url?: string; amount_total?: number | null; error?: { message?: string } };
+  if (!res.ok || !body.id || !body.url || typeof body.amount_total !== "number" || !Number.isFinite(body.amount_total)) {
+    throw new Error(`stripe checkout failed: ${res.status} ${body.error?.message ?? ""}`);
+  }
+  return { id: body.id, url: body.url, amount: String(body.amount_total / 100) };
 }
 
 const hex = (buf: ArrayBuffer) => Array.from(new Uint8Array(buf), (b) => b.toString(16).padStart(2, "0")).join("");

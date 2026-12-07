@@ -78,7 +78,7 @@ document.getElementById("copy").onclick=async function(){
   -H 'Content-Type: application/json' \\
   -d '{"name":"Ada Lovelace",
        "contact":"ada@example.com",
-       "upload":"&lt;id&gt;"}'</pre>Have a promotion code? Add "promo_code" to the body.</li>
+       "upload":"&lt;id&gt;"}'</pre>Have a promotion code? Add "promo_code" to the body${card ? " for x402 or card, not PayID." : " for x402, not PayID."}</li>
 <li><b>Pay ${env.PRICE_USDC} USDC</b>: the reply is HTTP 402. Repeat the request with a signed x402 PAYMENT-SIGNATURE header. Raise your client's 1 USD default cap to ${env.PRICE_USDC} USD.</li>
 <li><b>Or pay ${env.PRICE_AUD} AUD</b>: send the same body to /print/payid, then pay PayID ${esc(env.PAYID)} with the order id as the reference.</li>
 ${card ? `<li><b>Or pay by card</b>: send the same body to /print/checkout and open the checkout_url it returns. Or use the form below.</li>\n` : ""}<li><b>Collect</b>: check GET /print/&lt;id&gt;. When it says ready, the pickup note says when and where.</li>
@@ -95,7 +95,8 @@ function cardForm(env: Env, base: string): string {
 <form id="buy">
 <p><input type="file" name="pdf" accept="application/pdf" required> <select name="track"><option value="main">Main conference (A0 landscape)</option><option value="workshop">Workshop (A1 portrait)</option></select></p>
 <p><input name="who" placeholder="Name" required autocomplete="name"> <input name="contact" type="email" placeholder="Email" required autocomplete="email"></p>
-<p><button type="submit">Pay ${env.STRIPE_PRICE} ${env.STRIPE_CURRENCY.toUpperCase()} by card</button> <span id="msg"></span></p>
+<p><label>Promotion code <input name="promo_code" maxlength="32" autocomplete="off"></label></p>
+<p><button type="submit">Pay by card</button> <span id="msg"></span></p>
 </form>
 <script>
 (function(){
@@ -107,7 +108,9 @@ f.onsubmit=async function(e){
     const up=await fetch("${base}/upload",{method:"PUT",headers:{"Content-Type":"application/pdf"},body:f.pdf.files[0]}).then(r=>r.json());
     if(!up.upload)throw new Error(up.message||"upload failed");
     msg.textContent="Opening checkout…";
-    const o=await fetch("${base}/checkout",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({name:f.who.value,contact:f.contact.value,track:f.track.value,upload:up.upload})}).then(r=>r.json());
+    const body={name:f.who.value,contact:f.contact.value,track:f.track.value,upload:up.upload};
+    if(f.promo_code.value.trim())body.promo_code=f.promo_code.value;
+    const o=await fetch("${base}/checkout",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)}).then(r=>r.json());
     if(!o.checkout_url)throw new Error(o.message||"checkout failed");
     location.href=o.checkout_url;
   }catch(err){msg.textContent=err.message;b.disabled=false}
