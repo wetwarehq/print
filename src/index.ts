@@ -11,7 +11,7 @@ import { emailOperator, postDiscord, posterFile } from "./alert";
 import { sendOrderEmail, type EmailEvent } from "./email";
 import type { Order } from "./orders";
 import { newPassphrase, normalizePassphrase } from "./passphrase";
-import { createCheckout, verifyStripe } from "./stripe";
+import { cardOn, createCheckout, verifyStripe } from "./stripe";
 import { checkPoster, InputError, parseOrder, startsWithPdf, uploadKey, type OrderInput } from "./validate";
 
 export { Orders } from "./orders";
@@ -265,7 +265,7 @@ app.post("/print/payid", jsonLimit, validateOrder, async (c) => {
 });
 
 app.post("/print/checkout", jsonLimit, validateOrder, async (c) => {
-  if (!c.env.STRIPE_SECRET_KEY) return fail(c, 503, "card_unavailable", "card payment is not configured; use x402 or /print/payid");
+  if (!cardOn(c.env)) return fail(c, 503, "card_unavailable", "card payment is not configured; use x402 or /print/payid");
   const order = buildOrder(newId(), newPassphrase(), c.get("order"), "awaiting_payment", {
     method: "stripe",
     amount: c.env.STRIPE_PRICE,

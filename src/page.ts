@@ -1,4 +1,5 @@
 import { botTxt } from "./docs";
+import { cardOn } from "./stripe";
 import { BOARDS, MAX_UPLOAD_BYTES, PAPER, PICKUP_DATES, REPO } from "./config";
 
 export const wantsHtml = (accept: string | undefined) =>
@@ -11,6 +12,7 @@ const esc = (s: string) =>
 
 export function docsPage(env: Env): string {
   const base = `${env.ORIGIN}/print`;
+  const card = cardOn(env);
   const [mw, mh] = BOARDS.main.cm;
   const [ww, wh] = BOARDS.workshop.cm;
   const mb = MAX_UPLOAD_BYTES / 1024 / 1024;
@@ -57,7 +59,7 @@ document.getElementById("copy").onclick=async function(){
 <table>
 <tr><td colspan="2"><img src="/print/static/hero.jpg" alt="Monarch butterflies around the NeurIPS logo" width="1024" height="1024"></td></tr>
 <tr><td>Poster</td><td>A0, ${PAPER}</td></tr>
-<tr><td>Price</td><td>${env.PRICE_USDC} USDC (x402, Base or Solana)<br>${env.STRIPE_PRICE} ${env.STRIPE_CURRENCY.toUpperCase()} (card)<br>${env.PRICE_AUD} AUD (PayID)</td></tr>
+<tr><td>Price</td><td>${env.PRICE_USDC} USDC (x402, Base or Solana)${card ? `<br>${env.STRIPE_PRICE} ${env.STRIPE_CURRENCY.toUpperCase()} (card)` : ""}<br>${env.PRICE_AUD} AUD (PayID)</td></tr>
 <tr><td>Main board</td><td>${mw} × ${mh} cm landscape: A0 fits</td></tr>
 <tr><td>Workshop board</td><td>${ww} × ${wh} cm portrait: A1 fits</td></tr>
 <tr><td>Pickup</td><td>${esc(env.PICKUP)}, ${PICKUP_DATES[0]} to ${PICKUP_DATES[1]}</td></tr>
@@ -79,10 +81,16 @@ document.getElementById("copy").onclick=async function(){
        "upload":"&lt;id&gt;"}'</pre></li>
 <li><b>Pay ${env.PRICE_USDC} USDC</b>: the reply is HTTP 402. Repeat the request with a signed x402 PAYMENT-SIGNATURE header. Raise your client's 1 USD default cap to ${env.PRICE_USDC} USD.</li>
 <li><b>Or pay ${env.PRICE_AUD} AUD</b>: send the same body to /print/payid, then pay PayID ${esc(env.PAYID)} with the order id as the reference.</li>
-<li><b>Or pay by card</b>: send the same body to /print/checkout and open the checkout_url it returns. Or use the form below.</li>
-<li><b>Collect</b>: check GET /print/&lt;id&gt;. When it says ready, the pickup note says when and where.</li>
+${card ? `<li><b>Or pay by card</b>: send the same body to /print/checkout and open the checkout_url it returns. Or use the form below.</li>\n` : ""}<li><b>Collect</b>: check GET /print/&lt;id&gt;. When it says ready, the pickup note says when and where.</li>
 </ol>
-<h2 id="card">Pay by card</h2>
+${card ? cardForm(env, base) : ""}
+<p>Questions? DM <a href="${X_URL}">@wetwarehq on X</a>. Printed on the same day in Sydney, at a press nearby. Run by ${esc(env.OPERATOR)}, Sydney. Not affiliated with the NeurIPS Foundation.</p>
+</body>
+</html>`;
+}
+
+function cardForm(env: Env, base: string): string {
+  return `<h2 id="card">Pay by card</h2>
 <p id="done" hidden></p>
 <form id="buy">
 <p><input type="file" name="pdf" accept="application/pdf" required> <select name="track"><option value="main">Main conference (A0 landscape)</option><option value="workshop">Workshop (A1 portrait)</option></select></p>
@@ -106,7 +114,5 @@ f.onsubmit=async function(e){
 };
 })();
 </script>
-<p>Questions? DM <a href="${X_URL}">@wetwarehq on X</a>. Printed on the same day in Sydney, at a press nearby. Run by ${esc(env.OPERATOR)}, Sydney. Not affiliated with the NeurIPS Foundation.</p>
-</body>
-</html>`;
+`;
 }

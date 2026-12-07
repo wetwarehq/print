@@ -6,6 +6,8 @@ import { privateKeyToAccount } from "viem/accounts";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import worker from "../src";
 import { tinyPdf } from "./fixtures";
+import { botTxt, offer } from "../src/docs";
+import { docsPage } from "../src/page";
 
 const ORIGIN = "https://getwetware.xyz";
 const PDF_URL = "https://posters.test/poster.pdf";
@@ -390,6 +392,15 @@ describe("card order (Stripe Checkout)", () => {
     const alerts = discord.length;
     expect((await stripeEvent({ type: "checkout.session.completed", data: { object: session } })).status).toBe(200);
     expect(discord.length).toBe(alerts);
+  });
+
+  it("is hidden and refused when CARD is off", async () => {
+    const off = { ...env, CARD: "off" } as Env;
+    expect(offer(off).payment).not.toHaveProperty("card");
+    expect(botTxt(off)).not.toContain("/checkout");
+    expect(docsPage(off)).not.toContain('id="buy"');
+    expect(docsPage(env)).toContain('id="buy"');
+    expect(botTxt(env)).toContain("/checkout");
   });
 
   it("validates before creating a checkout", async () => {

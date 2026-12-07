@@ -26,6 +26,7 @@
     "ORIGIN": "https://getwetware.xyz",
     "PRICE_USDC": "50",
     "PRICE_AUD": "75",
+    "CARD": "off",
     "STRIPE_PRICE": "50",
     "STRIPE_CURRENCY": "usd",
     "PAY_TO_EVM": "0x88A177F34a005B25Cd52D76b1Cc1440E66069F9c",

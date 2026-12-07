@@ -1,7 +1,9 @@
+import { cardOn } from "./stripe";
 import { BOARDS, MAX_UPLOAD_BYTES, PAPER, PICKUP_DATES, REPO, SIZES, STATUSES } from "./config";
 
 export function offer(env: Env) {
   const base = `${env.ORIGIN}/print`;
+  const card = cardOn(env);
   return {
     service: "wetware print",
     description: `Poster printing for NeurIPS 2026 Sydney. ${PAPER}, picked up at ICC Sydney.`,
@@ -15,7 +17,7 @@ export function offer(env: Env) {
     price: {
       x402: { amount: env.PRICE_USDC, currency: "USDC" },
       payid: { amount: env.PRICE_AUD, currency: "AUD" },
-      card: { amount: env.STRIPE_PRICE, currency: env.STRIPE_CURRENCY.toUpperCase() },
+      ...(card && { card: { amount: env.STRIPE_PRICE, currency: env.STRIPE_CURRENCY.toUpperCase() } }),
     },
     payment: {
       x402: {
@@ -29,7 +31,9 @@ export function offer(env: Env) {
         endpoint: `POST ${base}`,
       },
       payid: { payid: env.PAYID, currency: "AUD", endpoint: `POST ${base}/payid` },
-      card: { provider: "Stripe Checkout", endpoint: `POST ${base}/checkout`, note: "Returns checkout_url; a human opens it and pays by card, Apple Pay or Google Pay." },
+      ...(card && {
+        card: { provider: "Stripe Checkout", endpoint: `POST ${base}/checkout`, note: "Returns checkout_url; a human opens it and pays by card, Apple Pay or Google Pay." },
+      }),
     },
     operator: { name: env.OPERATOR, city: "Sydney", contact: "https://x.com/wetwarehq", source: REPO },
     fulfilment: {
@@ -43,7 +47,7 @@ export function offer(env: Env) {
       upload: { method: "PUT", url: `${base}/upload`, content_type: "application/pdf", max_bytes: MAX_UPLOAD_BYTES },
       order: { method: "POST", url: base, payment: "x402" },
       order_payid: { method: "POST", url: `${base}/payid`, payment: "payid" },
-      order_card: { method: "POST", url: `${base}/checkout`, payment: "card" },
+      ...(card && { order_card: { method: "POST", url: `${base}/checkout`, payment: "card" } }),
       status: { method: "GET", url: `${base}/{id}` },
     },
     order_schema: {
@@ -63,13 +67,13 @@ export function offer(env: Env) {
 
 export function botTxt(env: Env): string {
   const base = `${env.ORIGIN}/print`;
+  const card = cardOn(env);
   return `# wetware print
 
-Poster printing for NeurIPS 2026 Sydney. Agents order over HTTP and pay with x402,
-PayID, or a card checkout link for a human. Run by ${env.OPERATOR}, Sydney.
+Poster printing for NeurIPS 2026 Sydney. Agents order over HTTP and pay with x402${card ? ",\nPayID, or a card checkout link for a human" : "\nor PayID"}. Run by ${env.OPERATOR}, Sydney.
 
 Product: ${PAPER}, A0 by default. Pickup: ${env.PICKUP}.
-Price: ${env.PRICE_USDC} USDC per poster (x402), ${env.PRICE_AUD} AUD by PayID, or ${env.STRIPE_PRICE} ${env.STRIPE_CURRENCY.toUpperCase()} by card.
+Price: ${env.PRICE_USDC} USDC per poster (x402)${card ? `, ${env.PRICE_AUD} AUD by PayID, or ${env.STRIPE_PRICE} ${env.STRIPE_CURRENCY.toUpperCase()} by card` : ` or ${env.PRICE_AUD} AUD by PayID`}.
 Fulfilment is manual: posters are printed in Sydney on business days.
 Machine-readable offer: GET ${base}
 Source and docs: ${REPO}
@@ -121,14 +125,18 @@ POST ${base}/payid with the same JSON body.
 -> HTTP 202 {"id":"...","status":"awaiting_payment","passphrase":"amber-monarch-harbour","payid":{"payid":"${env.PAYID}","amount":"${env.PRICE_AUD}","reference":"<id>"}}
 Pay ${env.PRICE_AUD} AUD to PayID ${env.PAYID} with the order id as the reference.
 The order moves to "paid" once the operator sees the transfer.
-
+${
+  card
+    ? `
 ## 2c. Or pay by card (no crypto needed)
 
 POST ${base}/checkout with the same JSON body.
 -> HTTP 202 {"id":"...","status":"awaiting_payment","passphrase":"amber-monarch-harbour","checkout_url":"https://checkout.stripe.com/..."}
 Give checkout_url to your human. They pay ${env.STRIPE_PRICE} ${env.STRIPE_CURRENCY.toUpperCase()} by card, Apple Pay or Google Pay
 on Stripe's page; the link expires in 24 hours. The order moves to "paid" automatically.
-
+`
+    : ""
+}
 ## 3. Pickup passphrase and email
 
 Every order gets a word passphrase like "amber-monarch-harbour". It is in the

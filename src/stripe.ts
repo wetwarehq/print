@@ -3,6 +3,8 @@ import type { Order } from "./orders";
 
 const API = "https://api.stripe.com/v1";
 
+export const cardOn = (env: Env) => (env.CARD as string) === "on" && !!env.STRIPE_SECRET_KEY;
+
 export async function createCheckout(env: Env, o: Order): Promise<{ id: string; url: string }> {
   const amount = Math.round(Number(env.STRIPE_PRICE) * 100);
   const form = new URLSearchParams({
