@@ -395,7 +395,7 @@ describe("card order (Stripe Checkout)", () => {
   });
 
   it("is hidden and refused when CARD is off", async () => {
-    const off = { ...env, CARD: "off" } as Env;
+    const off = { ...env, CARD: "off" } as unknown as Env;
     expect(offer(off).payment).not.toHaveProperty("card");
     expect(botTxt(off)).not.toContain("/checkout");
     expect(docsPage(off)).not.toContain('id="buy"');
