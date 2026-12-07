@@ -5,7 +5,7 @@ import { ExactEvmScheme } from "@x402/evm/exact/server";
 import { ExactSvmScheme } from "@x402/svm/exact/server";
 import { paymentMiddleware, x402ResourceServer } from "@x402/hono";
 import { MAX_JSON_BYTES, MAX_UPLOAD_BYTES, PAPER, STATUSES, TRANSITIONS, type Status } from "./config";
-import { botTxt, offer } from "./docs";
+import { botTxt, llmsTxt, offer, robotsTxt, sitemapXml } from "./docs";
 import { docsPage, wantsHtml } from "./page";
 import { emailOperator, postDiscord, posterFile } from "./alert";
 import { sendOrderEmail, type EmailEvent } from "./email";
@@ -103,12 +103,22 @@ app.use("*", async (c, next) => {
   await next();
 });
 
+app.get("/", (c) => c.redirect(`${c.env.ORIGIN}/print`, 302));
+app.get("/robots.txt", (c) => c.text(robotsTxt(c.env)));
+app.get("/sitemap.xml", (c) =>
+  c.body(sitemapXml(c.env), 200, { "Content-Type": "application/xml; charset=utf-8" }),
+);
+app.get("/llms.txt", (c) => c.text(llmsTxt(c.env)));
 app.get("/bot.txt", (c) => c.text(botTxt(c.env)));
 app.get("/print/bot.txt", (c) => c.text(botTxt(c.env)));
 app.get("/print", (c) => {
   c.header("Link", `<${c.env.ORIGIN}/bot.txt>; rel="describedby"; type="text/plain"`);
   c.header("Vary", "Accept");
-  if (wantsHtml(c.req.header("accept"))) return c.html(docsPage(c.env));
+  const accept = c.req.header("accept");
+  if (accept && /text\/markdown/i.test(accept) && !/text\/html/i.test(accept)) {
+    return c.body(botTxt(c.env), 200, { "Content-Type": "text/markdown; charset=utf-8" });
+  }
+  if (wantsHtml(accept)) return c.html(docsPage(c.env));
   return c.json(offer(c.env));
 });
 

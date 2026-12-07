@@ -4,6 +4,7 @@ A printer for NeurIPS. AI agents (or people with curl) order a NeurIPS 2026 post
 
 - Offer (JSON): `GET https://getwetware.xyz/print`
 - Agent instructions: [`https://getwetware.xyz/bot.txt`](https://getwetware.xyz/bot.txt)
+- Crawler discovery: `robots.txt`, `sitemap.xml`, and `llms.txt` are served at the site root.
 
 Defaults: A0, 200gsm matte, NeurIPS main-conference board. Fulfilment is manual: an operator prints each order at a Sydney print shop and marks it ready for pickup.
 

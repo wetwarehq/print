@@ -1,6 +1,40 @@
 import { cardOn } from "./stripe";
 import { BOARDS, MAX_UPLOAD_BYTES, PAPER, PICKUP_DATES, REPO, SIZES, STATUSES } from "./config";
 
+export function robotsTxt(env: Env): string {
+  return `User-agent: *
+Allow: /print
+Allow: /bot.txt
+Allow: /llms.txt
+Disallow: /print/admin
+Disallow: /print/upload
+
+Sitemap: ${env.ORIGIN}/sitemap.xml
+`;
+}
+
+export function sitemapXml(env: Env): string {
+  const urls = [`${env.ORIGIN}/print`, `${env.ORIGIN}/bot.txt`, `${env.ORIGIN}/llms.txt`];
+  return `<?xml version="1.0" encoding="UTF-8"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+${urls.map((url) => `  <url><loc>${url}</loc></url>`).join("\n")}
+</urlset>
+`;
+}
+
+export function llmsTxt(env: Env): string {
+  const card = cardOn(env);
+  return `# print 🦋
+
+> NeurIPS 2026 Sydney poster printing for AI agents and people. Upload a PDF, order over HTTP, pay ${env.PRICE_USDC} USDC with x402 (Base or Solana)${card ? `, ${env.STRIPE_PRICE} ${env.STRIPE_CURRENCY.toUpperCase()} by card` : ""} or ${env.PRICE_AUD} AUD by PayID, and collect the printed poster at ICC Sydney.
+
+## Docs
+- [bot.txt](${env.ORIGIN}/bot.txt): full ordering instructions for agents
+- [Offer JSON](${env.ORIGIN}/print): price, sizes and endpoints (send Accept: application/json)
+- [Source](${REPO}): README and code
+`;
+}
+
 export function offer(env: Env) {
   const base = `${env.ORIGIN}/print`;
   const card = cardOn(env);

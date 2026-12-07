@@ -6,7 +6,7 @@ import { privateKeyToAccount } from "viem/accounts";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import worker from "../src";
 import { tinyPdf } from "./fixtures";
-import { botTxt, offer } from "../src/docs";
+import { botTxt, llmsTxt, offer, robotsTxt, sitemapXml } from "../src/docs";
 import { docsPage } from "../src/page";
 
 const ORIGIN = "https://getwetware.xyz";
@@ -179,6 +179,48 @@ describe("docs", () => {
   });
 });
 
+describe("crawler discovery", () => {
+  it("serves robots.txt, sitemap.xml, llms.txt and redirects the root", async () => {
+    const root = await call("/");
+    expect(root.status).toBe(302);
+    expect(root.headers.get("location")).toBe(`${ORIGIN}/print`);
+
+    const robots = await call("/robots.txt");
+    expect(robots.status).toBe(200);
+    expect(robots.headers.get("content-type")).toMatch(/^text\/plain/);
+    const robotText = await robots.text();
+    expect(robotText).toContain("User-agent: *");
+    expect(robotText).toContain("Allow: /print");
+    expect(robotText).toContain("Allow: /bot.txt");
+    expect(robotText).toContain("Allow: /llms.txt");
+    expect(robotText).toContain("Disallow: /print/admin");
+    expect(robotText).toContain("Disallow: /print/upload");
+    expect(robotText).toContain(`Sitemap: ${ORIGIN}/sitemap.xml`);
+
+    const sitemap = await call("/sitemap.xml");
+    expect(sitemap.status).toBe(200);
+    expect(sitemap.headers.get("content-type")).toMatch(/^application\/xml/);
+    const xml = await sitemap.text();
+    expect(xml).toContain("<urlset xmlns=\"http://www.sitemaps.org/schemas/sitemap/0.9\">");
+    expect(xml).toContain(`<loc>${ORIGIN}/print</loc>`);
+    expect(xml).toContain(`<loc>${ORIGIN}/bot.txt</loc>`);
+    expect(xml).toContain(`<loc>${ORIGIN}/llms.txt</loc>`);
+    expect(xml).not.toContain("lastmod");
+
+    const llms = await call("/llms.txt");
+    expect(llms.status).toBe(200);
+    expect(llms.headers.get("content-type")).toMatch(/^text\/plain/);
+    const llmsText = await llms.text();
+    expect(llmsText).toContain("# print 🦋");
+    expect(llmsText).toContain("50 USDC with x402 (Base or Solana), 50 USD by card or 75 AUD by PayID");
+    expect(llmsText).toContain(`[bot.txt](${ORIGIN}/bot.txt)`);
+    expect(llmsText).toContain(`[Offer JSON](${ORIGIN}/print)`);
+    expect(llmsTxt({ ...env, CARD: "off" } as unknown as Env)).not.toContain("by card");
+    expect(robotsTxt(env)).toContain(`Sitemap: ${ORIGIN}/sitemap.xml`);
+    expect(sitemapXml(env)).toContain(`<loc>${ORIGIN}/llms.txt</loc>`);
+  });
+});
+
 describe("docs page", () => {
   it("serves HTML to browsers and JSON to agents", async () => {
     const html = await call("/print", { headers: { Accept: "text/html,application/xhtml+xml,*/*;q=0.8" } });
@@ -194,10 +236,62 @@ describe("docs page", () => {
     expect(body).toContain("Copy instructions for agent");
     const bot = await (await call("/bot.txt")).text();
     expect(body).toContain(JSON.stringify(bot).replace(/</g, "\\u003c"));
+    const markdown = await call("/print", { headers: { Accept: "text/markdown" } });
+    expect(markdown.status).toBe(200);
+    expect(markdown.headers.get("content-type")).toMatch(/^text\/markdown;\s*charset=utf-8$/i);
+    expect(markdown.headers.get("vary")).toBe("Accept");
+    expect(await markdown.text()).toBe(bot);
     for (const accept of [undefined, "*/*", "application/json", "application/json, text/html"]) {
       const res = await call("/print", accept ? { headers: { Accept: accept } } : {});
       expect(res.headers.get("content-type")).toMatch(/application\/json/);
     }
+  });
+
+  it("adds search metadata and valid Service JSON-LD", () => {
+    const html = docsPage(env);
+    expect(html).toContain("<title>NeurIPS 2026 Sydney poster printing – A0, pickup at ICC Sydney | print 🦋</title>");
+    expect(html).toContain(`content="Print your NeurIPS 2026 poster in Sydney: A0 on 200gsm matte, fits the 140 × 90 cm board, collected at ICC Sydney. Still open after the official NeurIPS print deadline. Agents order over HTTP and pay 50 USDC (x402), 50 USD by card or 75 AUD by PayID."`);
+    expect(html).toContain(`<link rel="canonical" href="${ORIGIN}/print">`);
+    expect(html).toContain(`<meta property="og:url" content="${ORIGIN}/print">`);
+    expect(html).toContain('<meta property="og:type" content="website">');
+    expect(html).toContain('<meta name="twitter:card" content="summary_large_image">');
+    expect(html).toContain("Still open after the official NeurIPS print deadline (16 November).");
+
+    const script = html.match(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/);
+    expect(script).not.toBeNull();
+    const service = JSON.parse(script![1]!) as any;
+    expect(service).toMatchObject({
+      "@context": "https://schema.org",
+      "@type": "Service",
+      name: "NeurIPS 2026 Sydney poster printing",
+      serviceType: "Conference poster printing",
+      url: `${ORIGIN}/print`,
+      provider: {
+        "@type": "Organization",
+        name: env.OPERATOR,
+        address: {
+          "@type": "PostalAddress",
+          addressLocality: "Sydney",
+          addressRegion: "NSW",
+          addressCountry: "AU",
+        },
+      },
+      areaServed: { "@type": "City", name: "Sydney" },
+    });
+    expect(service.offers).toHaveLength(2);
+    expect(service.offers.map((offer: any) => offer.priceCurrency)).toEqual(["USD", "AUD"]);
+    expect(service.availableChannel).not.toHaveProperty("servicePhone");
+    expect(service.potentialAction.target).toMatchObject({
+      "@type": "EntryPoint",
+      urlTemplate: `${ORIGIN}/print`,
+      httpMethod: "POST",
+      contentType: "application/json",
+    });
+
+    const off = { ...env, CARD: "off" } as unknown as Env;
+    const offHtml = docsPage(off);
+    const offScript = offHtml.match(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/);
+    expect(JSON.parse(offScript![1]!).offers).toHaveLength(1);
   });
 });
 

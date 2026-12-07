@@ -13,10 +13,64 @@ const esc = (s: string) =>
 export function docsPage(env: Env): string {
   const base = `${env.ORIGIN}/print`;
   const card = cardOn(env);
+  const title = "NeurIPS 2026 Sydney poster printing – A0, pickup at ICC Sydney | print 🦋";
+  const description = `Print your NeurIPS 2026 poster in Sydney: A0 on 200gsm matte, fits the 140 × 90 cm board, collected at ICC Sydney. Still open after the official NeurIPS print deadline. Agents order over HTTP and pay ${env.PRICE_USDC} USDC (x402)${card ? `, ${env.STRIPE_PRICE} ${env.STRIPE_CURRENCY.toUpperCase()} by card` : ""} or ${env.PRICE_AUD} AUD by PayID.`;
   const [mw, mh] = BOARDS.main.cm;
   const [ww, wh] = BOARDS.workshop.cm;
   const mb = MAX_UPLOAD_BYTES / 1024 / 1024;
   const bot = JSON.stringify(botTxt(env)).replace(/</g, "\\u003c");
+  const jsonLd = JSON.stringify({
+    "@context": "https://schema.org",
+    "@type": "Service",
+    name: "NeurIPS 2026 Sydney poster printing",
+    serviceType: "Conference poster printing",
+    url: base,
+    description,
+    provider: {
+      "@type": "Organization",
+      name: env.OPERATOR,
+      sameAs: [X_URL, REPO],
+      address: {
+        "@type": "PostalAddress",
+        addressLocality: "Sydney",
+        addressRegion: "NSW",
+        addressCountry: "AU",
+      },
+    },
+    areaServed: { "@type": "City", name: "Sydney" },
+    offers: [
+      ...(card
+        ? [
+            {
+              "@type": "Offer",
+              price: env.STRIPE_PRICE,
+              priceCurrency: env.STRIPE_CURRENCY.toUpperCase(),
+              availability: "https://schema.org/InStock",
+            },
+          ]
+        : []),
+      {
+        "@type": "Offer",
+        price: env.PRICE_AUD,
+        priceCurrency: "AUD",
+        availability: "https://schema.org/InStock",
+      },
+    ],
+    availableChannel: {
+      "@type": "ServiceChannel",
+      serviceUrl: base,
+      availableLanguage: "en",
+    },
+    potentialAction: {
+      "@type": "OrderAction",
+      target: {
+        "@type": "EntryPoint",
+        urlTemplate: base,
+        httpMethod: "POST",
+        contentType: "application/json",
+      },
+    },
+  }).replace(/</g, "\\u003c");
   return `<!doctype html>
 <html lang="en">
 <head>
@@ -24,11 +78,18 @@ export function docsPage(env: Env): string {
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#ffffff">
 <link rel="icon" href="/print/static/icon.png" type="image/png">
-<title>print 🦋 – NeurIPS 2026 Sydney poster printing</title>
-<meta name="description" content="Order an A0 NeurIPS poster over HTTP. ${env.PRICE_USDC} USDC via x402 or ${env.PRICE_AUD} AUD by PayID, collected at ICC Sydney.">
+<title>${title}</title>
+<meta name="description" content="${esc(description)}">
+<link rel="canonical" href="${esc(base)}">
+<meta property="og:title" content="${esc(title)}">
+<meta property="og:description" content="${esc(description)}">
+<meta property="og:url" content="${esc(base)}">
+<meta property="og:type" content="website">
+<meta name="twitter:card" content="summary_large_image">
 <link rel="alternate" type="text/plain" href="${env.ORIGIN}/bot.txt">
 <link rel="alternate" type="application/json" href="${base}">
 <meta property="og:image" content="${base}/static/hero.jpg">
+<script type="application/ld+json">${jsonLd}</script>
 <style>
 body{max-width:60rem;margin:0 auto;padding:1rem max(1rem,env(safe-area-inset-right)) 3rem max(1rem,env(safe-area-inset-left));-webkit-text-size-adjust:100%;color:#202122;font:16px/1.6 Georgia,"Linux Libertine","Times New Roman",serif}
 a{color:#36c;text-decoration:none}
@@ -47,7 +108,7 @@ p:last-child{clear:both;border-top:1px solid #a2a9b1;padding-top:.5rem;font-size
 </head>
 <body>
 <h1>print <img src="/print/static/butterfly.svg" alt="🦋" width="32" height="32"></h1>
-<p><b>print</b> prints conference posters for <a href="https://neurips-sydney-2026.netlify.app/">NeurIPS 2026 Sydney</a>. You or your agent send a PDF and pay over HTTP. The poster is printed within 2 hours and collected at ICC Sydney.</p>
+<p><b>print</b> prints conference posters for <a href="https://neurips-sydney-2026.netlify.app/">NeurIPS 2026 Sydney</a>. You or your agent send a PDF and pay over HTTP. The poster is printed within 2 hours and collected at ICC Sydney. Still open after the official NeurIPS print deadline (16 November).</p>
 <p><button id="copy" type="button">Copy instructions for agent</button></p>
 <script>
 const bot=${bot};
