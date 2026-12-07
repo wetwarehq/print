@@ -12,6 +12,7 @@ import { docsPage } from "../src/page";
 const ORIGIN = "https://getwetware.xyz";
 const PDF_URL = "https://posters.test/poster.pdf";
 const TX = "0x" + "ab".repeat(32);
+let settlementTx = TX;
 const account = privateKeyToAccount(("0x" + "11".repeat(32)) as `0x${string}`);
 const discord: { via: string; body: unknown; file?: { name: string; text: string }; preview?: string }[] = [];
 
@@ -48,6 +49,7 @@ beforeEach(() => {
   facilitator.verify.length = 0;
   facilitator.settle.length = 0;
   facilitator.settleOk = true;
+  settlementTx = TX;
   vi.spyOn(globalThis, "fetch").mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) => {
     const req = new Request(input, init);
     const url = new URL(req.url);
@@ -70,7 +72,7 @@ beforeEach(() => {
       if (url.pathname === "/settle") {
         facilitator.settle.push(body);
         return facilitator.settleOk
-          ? Response.json({ success: true, transaction: TX, network: "eip155:8453", payer: account.address })
+          ? Response.json({ success: true, transaction: settlementTx, network: "eip155:8453", payer: account.address })
           : Response.json({ success: false, errorReason: "insufficient_funds", transaction: "", network: "eip155:8453" });
       }
     }
@@ -145,10 +147,13 @@ describe("docs", () => {
     expect(bot.status).toBe(200);
     const text = await bot.text();
     expect(text).toContain("50 USDC");
+    expect(text).toContain('add "promo_code":"WW-XXXX-XXXX"');
+    expect(text).not.toContain("30 USDC");
     expect(text).toContain("+61466686452");
     const offer = await call("/print");
     const json = (await offer.json()) as any;
     expect(json.price.x402).toEqual({ amount: "50", currency: "USDC" });
+    expect(json.order_schema.promo_code).toBe("optional, single-use promotion code; x402 only");
     expect(json.payment.x402.networks.map((n: any) => n.payTo)).toEqual([
       "0x88A177F34a005B25Cd52D76b1Cc1440E66069F9c",
       "CMh6Hc5koFPgoqh9zPqw9svfYKqyU1enyATdNXG4gbj5",
@@ -163,6 +168,7 @@ describe("docs page", () => {
     expect(html.headers.get("vary")).toBe("Accept");
     const body = await html.text();
     expect(body).toContain("50 USDC");
+    expect(body).toContain('Have a promotion code? Add "promo_code" to the body.');
     expect(body).toContain("+61466686452");
     expect(body).toContain("https://x.com/wetwarehq");
     expect(body).toContain("Copy instructions for agent");
@@ -172,6 +178,77 @@ describe("docs page", () => {
       const res = await call("/print", accept ? { headers: { Accept: accept } } : {});
       expect(res.headers.get("content-type")).toMatch(/application\/json/);
     }
+  });
+});
+
+describe("promo codes", () => {
+  it("requires admin auth and generates unique single-use codes", async () => {
+    expect((await post("/print/admin/promos", { count: 12 })).status).toBe(401);
+    const response = await post("/print/admin/promos", { count: 12 }, admin);
+    expect(response.status).toBe(200);
+    const { codes } = (await response.json()) as any;
+    expect(codes).toHaveLength(12);
+    expect(new Set(codes.map((promo: any) => promo.code)).size).toBe(12);
+    expect(codes.every((promo: any) => /^WW-[A-HJ-NP-Z2-9]{4}-[A-HJ-NP-Z2-9]{4}$/.test(promo.code))).toBe(true);
+    expect(codes.every((promo: any) => promo.price === "30")).toBe(true);
+  });
+
+  it("discounts x402, redeems once, and rejects invalid codes before payment", async () => {
+    const generated = await post("/print/admin/promos", { count: 1 }, admin);
+    const { code, label } = ((await generated.json()) as any).codes[0];
+    const promo_code = code.toLowerCase().replace(/-/g, " ");
+
+    const regular = await post("/print", order());
+    expect(regular.status).toBe(402);
+    expect(JSON.parse(atob(regular.headers.get("payment-required")!)).accepts.map((a: any) => a.amount)).toEqual([
+      "50000000",
+      "50000000",
+    ]);
+
+    const discounted = await post("/print", order({ promo_code }));
+    expect(discounted.status).toBe(402);
+    expect(JSON.parse(atob(discounted.headers.get("payment-required")!)).accepts.map((a: any) => a.amount)).toEqual([
+      "30000000",
+      "30000000",
+    ]);
+    expect(((await discounted.json()) as any).message).toContain("Pay 30 USDC");
+    expect(facilitator.verify).toHaveLength(0);
+
+    settlementTx = "0x" + "cd".repeat(32);
+    const response = await payAndOrder(order({ promo_code }));
+    expect(response.status).toBe(201);
+    const created = (await response.json()) as any;
+    expect(created.price.amount).toBe("30");
+    const status = (await (await call(`/print/${created.id}`)).json()) as any;
+    expect(status.payment.amount).toBe("30");
+    expect(status.payment.promo).toBe(label);
+    expect(status.promo_code).toBeUndefined();
+
+    const listed = await call("/print/admin/promos", { headers: admin });
+    const promo = ((await listed.json()) as any).promos.find((item: any) => item.label === label);
+    expect(promo).toMatchObject({ label, price: "30", used_by: created.id });
+    expect(promo.used_at).toBeTruthy();
+    expect(promo.hash).toBeUndefined();
+
+    const verifyCount = facilitator.verify.length;
+    for (const invalid of [promo_code, "WW-AAAA-AAAA"]) {
+      const result = await post("/print", order({ promo_code: invalid }));
+      expect(result.status).toBe(422);
+      expect(((await result.json()) as any).error).toBe("invalid_promo");
+    }
+    expect(facilitator.verify).toHaveLength(verifyCount);
+  });
+
+  it("rejects promo codes for PayID and card orders", async () => {
+    const payid = await post("/print/payid", order({ promo_code: "WW-AAAA-AAAA" }));
+    expect(payid.status).toBe(422);
+    expect(((await payid.json()) as any).error).toBe("invalid_field");
+    const card = await post("/print/checkout", order({ promo_code: "WW-AAAA-AAAA" }));
+    expect(card.status).toBe(422);
+    expect(((await card.json()) as any).error).toBe("invalid_field");
+    const tooLong = await post("/print", order({ promo_code: "x".repeat(33) }));
+    expect(tooLong.status).toBe(400);
+    expect(((await tooLong.json()) as any).error).toBe("invalid_field");
   });
 });
 

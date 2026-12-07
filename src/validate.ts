@@ -16,6 +16,7 @@ export interface OrderInput {
   orientation: Orientation;
   track: Track;
   pickup_date: string | null;
+  promo_code: string | null;
   notes: string | null;
   poster: { upload: string } | { url: string };
 }
@@ -31,6 +32,8 @@ export class InputError extends Error {
 }
 
 const UPLOAD_ID = /^[a-z2-7]{16}$/;
+
+export const normalizePromoCode = (value: string) => value.toUpperCase().replace(/[\s-]/g, "");
 
 function text(body: Record<string, unknown>, key: string, max: number, required: boolean): string | null {
   const value = body[key];
@@ -81,6 +84,9 @@ export function parseOrder(body: unknown): OrderInput {
     }
   }
 
+  const promoCode = text(b, "promo_code", 32, false);
+  const promo_code = promoCode === null ? null : normalizePromoCode(promoCode);
+
   const upload = text(b, "upload", 16, false);
   const url = text(b, "pdf", 2000, false);
   if ((upload === null) === (url === null)) {
@@ -101,7 +107,7 @@ export function parseOrder(body: unknown): OrderInput {
     poster = { url: parsed.toString() };
   }
 
-  return { name, contact, size, orientation, track, pickup_date, notes, poster };
+  return { name, contact, size, orientation, track, pickup_date, promo_code, notes, poster };
 }
 
 export async function checkPoster(poster: OrderInput["poster"], env: Env): Promise<void> {

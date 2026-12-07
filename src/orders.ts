@@ -22,6 +22,7 @@ export interface Order {
     network?: string;
     transaction?: string;
     payer?: string;
+    promo?: string;
     checkout_url?: string;
   };
   pickup_note: string | null;
@@ -41,8 +42,57 @@ export class Orders extends DurableObject<Env> {
           data TEXT NOT NULL
         );
         CREATE INDEX IF NOT EXISTS orders_status ON orders (status, created);
+        CREATE TABLE IF NOT EXISTS promos (
+          hash TEXT PRIMARY KEY,
+          label TEXT NOT NULL,
+          price TEXT NOT NULL,
+          created TEXT NOT NULL,
+          used_by TEXT,
+          used_at TEXT
+        );
       `);
     });
+  }
+
+  addPromos(rows: { hash: string; label: string; price: string }[]): void {
+    const created = new Date().toISOString();
+    for (const row of rows) {
+      this.ctx.storage.sql.exec(
+        "INSERT INTO promos (hash, label, price, created, used_by, used_at) VALUES (?, ?, ?, ?, NULL, NULL)",
+        row.hash,
+        row.label,
+        row.price,
+        created,
+      );
+    }
+  }
+
+  promo(hash: string): { label: string; price: string; used_by: string | null } | null {
+    const row = this.ctx.storage.sql
+      .exec<{ label: string; price: string; used_by: string | null }>(
+        "SELECT label, price, used_by FROM promos WHERE hash = ?",
+        hash,
+      )
+      .toArray()[0];
+    return row ?? null;
+  }
+
+  redeemPromo(hash: string, orderId: string): boolean {
+    const cursor = this.ctx.storage.sql.exec(
+      "UPDATE promos SET used_by = ?, used_at = ? WHERE hash = ? AND used_by IS NULL",
+      orderId,
+      new Date().toISOString(),
+      hash,
+    );
+    return cursor.rowsWritten > 0;
+  }
+
+  listPromos(): { label: string; price: string; created: string; used_by: string | null; used_at: string | null }[] {
+    return this.ctx.storage.sql
+      .exec<{ label: string; price: string; created: string; used_by: string | null; used_at: string | null }>(
+        "SELECT label, price, created, used_by, used_at FROM promos ORDER BY created DESC, label",
+      )
+      .toArray();
   }
 
   create(order: Order): boolean {

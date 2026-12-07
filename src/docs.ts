@@ -59,6 +59,7 @@ export function offer(env: Env) {
       size: `one of ${Object.keys(SIZES).join(", ")}; default A0 for main, A1 for workshop`,
       orientation: "landscape | portrait; default landscape for main, portrait for workshop",
       pickup_date: `YYYY-MM-DD between ${PICKUP_DATES[0]} and ${PICKUP_DATES[1]}, optional`,
+      promo_code: "optional, single-use promotion code; x402 only",
       notes: "string, optional",
     },
     statuses: STATUSES,
@@ -100,6 +101,8 @@ POST ${base}
 Content-Type: application/json
 {"name":"Ada Lovelace","contact":"ada@example.com","pdf":"https://example.com/poster.pdf",
  "track":"main","size":"A0","pickup_date":"2026-12-08","notes":"Poster #1234"}
+
+Promotion code: if you were given one, add "promo_code":"WW-XXXX-XXXX" to the body. Codes are single-use, apply to x402 (POST /print) only, and the 402 states the discounted amount.
 
 The first response is HTTP 402 with a PAYMENT-REQUIRED header (x402 v2).
 Sign one of the accepted requirements and repeat the identical request with a
@@ -154,7 +157,7 @@ When status is "ready", pickup_note says when and where to collect the poster at
 ## Errors
 
 JSON body: {"error":"<code>","message":"..."}
-Codes: invalid_body, missing_field, invalid_field, missing_poster, upload_not_found,
+Codes: invalid_body, missing_field, invalid_field, invalid_promo, missing_poster, upload_not_found,
 pdf_unreachable, pdf_too_large, not_a_pdf, does_not_fit_board, rate_limited, not_found.
 `;
 }

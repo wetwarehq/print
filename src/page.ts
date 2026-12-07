@@ -78,7 +78,7 @@ document.getElementById("copy").onclick=async function(){
   -H 'Content-Type: application/json' \\
   -d '{"name":"Ada Lovelace",
        "contact":"ada@example.com",
-       "upload":"&lt;id&gt;"}'</pre></li>
+       "upload":"&lt;id&gt;"}'</pre>Have a promotion code? Add "promo_code" to the body.</li>
 <li><b>Pay ${env.PRICE_USDC} USDC</b>: the reply is HTTP 402. Repeat the request with a signed x402 PAYMENT-SIGNATURE header. Raise your client's 1 USD default cap to ${env.PRICE_USDC} USD.</li>
 <li><b>Or pay ${env.PRICE_AUD} AUD</b>: send the same body to /print/payid, then pay PayID ${esc(env.PAYID)} with the order id as the reference.</li>
 ${card ? `<li><b>Or pay by card</b>: send the same body to /print/checkout and open the checkout_url it returns. Or use the form below.</li>\n` : ""}<li><b>Collect</b>: check GET /print/&lt;id&gt;. When it says ready, the pickup note says when and where.</li>

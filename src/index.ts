@@ -12,11 +12,12 @@ import { sendOrderEmail, type EmailEvent } from "./email";
 import type { Order } from "./orders";
 import { newPassphrase, normalizePassphrase } from "./passphrase";
 import { cardOn, createCheckout, verifyStripe } from "./stripe";
-import { checkPoster, InputError, parseOrder, startsWithPdf, uploadKey, type OrderInput } from "./validate";
+import { checkPoster, InputError, normalizePromoCode, parseOrder, startsWithPdf, uploadKey, type OrderInput } from "./validate";
 
 export { Orders } from "./orders";
 
-type Vars = { order: OrderInput; orderId: string; passphrase: string };
+type PromoSelection = { hash: string; label: string };
+type Vars = { order: OrderInput; orderId: string; passphrase: string; usdcPrice: string; promo: PromoSelection | null };
 type C = Context<{ Bindings: Env; Variables: Vars }>;
 
 const app = new Hono<{ Bindings: Env; Variables: Vars }>();
@@ -56,7 +57,7 @@ function describe(o: Order, env: Env): string {
   const poster = "upload" in o.poster ? `${env.ORIGIN}/print/admin/orders/${o.id}/pdf` : o.poster.url;
   const paid =
     o.payment.method === "x402"
-      ? `${o.payment.amount} ${o.payment.currency} on ${o.payment.network} tx ${o.payment.transaction}`
+      ? `${o.payment.amount} ${o.payment.currency} on ${o.payment.network} tx ${o.payment.transaction}${o.payment.promo ? ` (promo ${o.payment.promo})` : ""}`
       : o.payment.method === "stripe"
         ? `${o.status === "awaiting_payment" ? "awaiting " : ""}${o.payment.amount} ${o.payment.currency.toUpperCase()} by card (Stripe)${o.payment.transaction ? ` ${o.payment.transaction}` : ""}`
         : `${o.status === "awaiting_payment" ? "awaiting " : ""}${o.payment.amount} ${o.payment.currency} by PayID, reference ${o.id}`;
@@ -74,7 +75,8 @@ function describe(o: Order, env: Env): string {
 
 function buildOrder(id: string, passphrase: string, input: OrderInput, status: Status, payment: Order["payment"]): Order {
   const now = new Date().toISOString();
-  return { id, status, created: now, updated: now, ...input, paper: PAPER, payment, pickup_note: null, passphrase };
+  const { promo_code: _promoCode, ...orderInput } = input;
+  return { id, status, created: now, updated: now, ...orderInput, paper: PAPER, payment, pickup_note: null, passphrase };
 }
 
 app.onError((err, c) => {
@@ -145,26 +147,54 @@ const validateOrder: MiddlewareHandler<{ Bindings: Env; Variables: Vars }> = asy
   await next();
 };
 
+const rejectPromoForOtherPayment: MiddlewareHandler<{ Bindings: Env; Variables: Vars }> = async (c, next) => {
+  if (c.get("order").promo_code !== null) {
+    throw new InputError("invalid_field", "promo_code only applies to x402 orders (POST /print)", 422);
+  }
+  await next();
+};
+
 const jsonLimit = bodyLimit({
   maxSize: MAX_JSON_BYTES,
   onError: (c) => fail(c as C, 413, "body_too_large", `body must be at most ${MAX_JSON_BYTES} bytes`),
 });
 
-let payment: { key: string; handler: MiddlewareHandler } | undefined;
+const PROMO_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
+const PROMO_REJECTION_LIMIT = Math.floor(256 / PROMO_ALPHABET.length) * PROMO_ALPHABET.length;
 
-function x402(env: Env): MiddlewareHandler {
-  const key = [env.FACILITATOR_URL, env.EVM_NETWORK, env.SVM_NETWORK, env.PAY_TO_EVM, env.PAY_TO_SVM, env.PRICE_USDC].join("|");
-  if (payment?.key === key) return payment.handler;
+function newPromoCode(): string {
+  let chars = "";
+  while (chars.length < 8) {
+    for (const byte of crypto.getRandomValues(new Uint8Array(16))) {
+      if (byte < PROMO_REJECTION_LIMIT) chars += PROMO_ALPHABET[byte % PROMO_ALPHABET.length];
+      if (chars.length === 8) break;
+    }
+  }
+  return `WW-${chars.slice(0, 4)}-${chars.slice(4)}`;
+}
+
+async function promoHash(code: string): Promise<string> {
+  const bytes = new TextEncoder().encode(normalizePromoCode(code));
+  const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
+  return Array.from(digest, (byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+
+const payments = new Map<string, MiddlewareHandler>();
+
+function x402(env: Env, price: string): MiddlewareHandler {
+  const key = [env.FACILITATOR_URL, env.EVM_NETWORK, env.SVM_NETWORK, env.PAY_TO_EVM, env.PAY_TO_SVM, env.PRICE_USDC, price].join("|");
+  const cached = payments.get(key);
+  if (cached) return cached;
   const server = new x402ResourceServer(new HTTPFacilitatorClient({ url: env.FACILITATOR_URL, timeoutMs: 30_000 }))
     .register(env.EVM_NETWORK as `${string}:${string}`, new ExactEvmScheme())
     .register(env.SVM_NETWORK as `${string}:${string}`, new ExactSvmScheme());
-  const price = `$${env.PRICE_USDC}`;
+  const amount = `$${price}`;
   const handler = paymentMiddleware(
     {
       "POST /print": {
         accepts: [
-          { scheme: "exact", price, network: env.EVM_NETWORK as `${string}:${string}`, payTo: env.PAY_TO_EVM, maxTimeoutSeconds: 300 },
-          { scheme: "exact", price, network: env.SVM_NETWORK as `${string}:${string}`, payTo: env.PAY_TO_SVM, maxTimeoutSeconds: 300 },
+          { scheme: "exact", price: amount, network: env.EVM_NETWORK as `${string}:${string}`, payTo: env.PAY_TO_EVM, maxTimeoutSeconds: 300 },
+          { scheme: "exact", price: amount, network: env.SVM_NETWORK as `${string}:${string}`, payTo: env.PAY_TO_SVM, maxTimeoutSeconds: 300 },
         ],
         description: `Print one ${PAPER} NeurIPS poster, pickup at ICC Sydney`,
         mimeType: "application/json",
@@ -173,7 +203,7 @@ function x402(env: Env): MiddlewareHandler {
           contentType: "application/json",
           body: {
             error: "payment_required",
-            message: `Pay ${env.PRICE_USDC} USDC with x402 (PAYMENT-SIGNATURE header), or POST the same body to /print/payid.`,
+            message: `Pay ${price} USDC with x402 (PAYMENT-SIGNATURE header), or POST the same body to /print/payid.`,
             docs: `${env.ORIGIN}/bot.txt`,
           },
         }),
@@ -181,7 +211,7 @@ function x402(env: Env): MiddlewareHandler {
     },
     server,
   );
-  payment = { key, handler };
+  payments.set(key, handler);
   return handler;
 }
 
@@ -199,19 +229,42 @@ app.post(
   jsonLimit,
   validateOrder,
   async (c, next) => {
+    const code = c.get("order").promo_code;
+    let promo: PromoSelection | null = null;
+    let price: string = c.env.PRICE_USDC;
+    if (code !== null) {
+      const hash = await promoHash(code);
+      const found = await store(c.env).promo(hash);
+      if (!found || found.used_by !== null) {
+        throw new InputError("invalid_promo", "promo code is invalid or already used", 422);
+      }
+      promo = { hash, label: found.label };
+      price = found.price;
+    }
+    c.set("promo", promo);
+    c.set("usdcPrice", price);
+    await next();
+  },
+  async (c, next) => {
     c.set("orderId", newId());
     c.set("passphrase", newPassphrase());
     await next();
     if (c.res.status !== 201) return;
     const settled = decodePaymentResponse(c.res.headers.get("payment-response"));
     if (!settled?.transaction) return;
+    const promo = c.get("promo");
+    const promoRedeemed = promo ? await store(c.env).redeemPromo(promo.hash, c.get("orderId")) : true;
+    if (promo && !promoRedeemed) {
+      console.error("promo already redeemed after payment", { orderId: c.get("orderId"), label: promo.label });
+    }
     const order = buildOrder(c.get("orderId"), c.get("passphrase"), c.get("order"), "paid", {
       method: "x402",
-      amount: c.env.PRICE_USDC,
+      amount: c.get("usdcPrice"),
       currency: "USDC",
       network: settled.network,
       transaction: settled.transaction,
       payer: settled.payer,
+      ...(promo && { promo: promo.label }),
     });
     try {
       await store(c.env).create(order);
@@ -219,13 +272,13 @@ app.post(
       console.error("ORDER NOT STORED AFTER SETTLEMENT", JSON.stringify(order), err);
       throw err;
     }
-    alert(c, order, describe(order, c.env));
+    alert(c, order, `${describe(order, c.env)}${promo && !promoRedeemed ? ` (promo already used: ${promo.label})` : ""}`);
     email(c, order, "created");
   },
-  (c, next) => x402(c.env)(c, next),
+  (c, next) => x402(c.env, c.get("usdcPrice"))(c, next),
   (c) => {
     const id = c.get("orderId");
-    const input = c.get("order");
+    const { promo_code: _promoCode, ...input } = c.get("order");
     return c.json(
       {
         id,
@@ -235,14 +288,14 @@ app.post(
         ...input,
         paper: PAPER,
         pickup: c.env.PICKUP,
-        price: { amount: c.env.PRICE_USDC, currency: "USDC" },
+        price: { amount: c.get("usdcPrice"), currency: "USDC" },
       },
       201,
     );
   },
 );
 
-app.post("/print/payid", jsonLimit, validateOrder, async (c) => {
+app.post("/print/payid", jsonLimit, validateOrder, rejectPromoForOtherPayment, async (c) => {
   const order = buildOrder(newId(), newPassphrase(), c.get("order"), "awaiting_payment", {
     method: "payid",
     amount: c.env.PRICE_AUD,
@@ -264,7 +317,7 @@ app.post("/print/payid", jsonLimit, validateOrder, async (c) => {
   );
 });
 
-app.post("/print/checkout", jsonLimit, validateOrder, async (c) => {
+app.post("/print/checkout", jsonLimit, validateOrder, rejectPromoForOtherPayment, async (c) => {
   if (!cardOn(c.env)) return fail(c, 503, "card_unavailable", "card payment is not configured; use x402 or /print/payid");
   const order = buildOrder(newId(), newPassphrase(), c.get("order"), "awaiting_payment", {
     method: "stripe",
@@ -329,6 +382,43 @@ const admin: MiddlewareHandler<{ Bindings: Env; Variables: Vars }> = async (c, n
   if (!expected || !crypto.subtle.timingSafeEqual(a, b)) return fail(c, 401, "unauthorized", "admin token required");
   await next();
 };
+
+app.post("/print/admin/promos", admin, jsonLimit, async (c) => {
+  let value: unknown;
+  try {
+    value = await c.req.json();
+  } catch {
+    throw new InputError("invalid_body", "body must be JSON");
+  }
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    throw new InputError("invalid_body", "body must be a JSON object");
+  }
+  const body = value as Record<string, unknown>;
+  const count = body.count === undefined ? 12 : body.count;
+  const price = body.price === undefined ? "30" : body.price;
+  if (typeof count !== "number" || !Number.isInteger(count) || count < 1 || count > 50) {
+    throw new InputError("invalid_field", "count must be an integer between 1 and 50");
+  }
+  if (
+    typeof price !== "string" ||
+    !/^(?:\d+(?:\.\d+)?|\.\d+)$/.test(price) ||
+    !Number.isFinite(Number(price)) ||
+    Number(price) <= 0 ||
+    Number(price) > Number(c.env.PRICE_USDC)
+  ) {
+    throw new InputError("invalid_field", `price must be a positive decimal string no greater than ${c.env.PRICE_USDC}`);
+  }
+  const codes = Array.from({ length: count }, () => {
+    const code = newPromoCode();
+    return { code, label: `WW-…${code.slice(-4)}`, price };
+  });
+  await store(c.env).addPromos(
+    await Promise.all(codes.map(async ({ code, label, price }) => ({ hash: await promoHash(code), label, price }))),
+  );
+  return c.json({ codes });
+});
+
+app.get("/print/admin/promos", admin, async (c) => c.json({ promos: await store(c.env).listPromos() }));
 
 app.get("/print/admin/orders", admin, async (c) => {
   const status = c.req.query("status");
