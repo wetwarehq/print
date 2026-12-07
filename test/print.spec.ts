@@ -2,11 +2,13 @@ import { createExecutionContext, waitOnExecutionContext } from "cloudflare:test"
 import { env } from "cloudflare:workers";
 import { x402Client, x402HTTPClient } from "@x402/core/client";
 import { ExactEvmScheme } from "@x402/evm/exact/client";
+import { validateDiscoveryExtension } from "@x402/extensions/bazaar";
 import { privateKeyToAccount } from "viem/accounts";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import worker from "../src";
 import { tinyPdf } from "./fixtures";
-import { botTxt, llmsTxt, offer, robotsTxt, sitemapXml } from "../src/docs";
+import { botTxt, llmsTxt, offer, openApi, robotsTxt, sitemapXml } from "../src/docs";
+import { ORDER_REQUEST_EXAMPLE, ORDER_REQUEST_SCHEMA, ORDER_RESPONSE_EXAMPLE } from "../src/discovery";
 import { docsPage } from "../src/page";
 
 const ORIGIN = "https://getwetware.xyz";
@@ -193,6 +195,7 @@ describe("crawler discovery", () => {
     expect(robotText).toContain("Allow: /print");
     expect(robotText).toContain("Allow: /bot.txt");
     expect(robotText).toContain("Allow: /llms.txt");
+    expect(robotText).toContain("Allow: /openapi.json");
     expect(robotText).toContain("Disallow: /print/admin");
     expect(robotText).toContain("Disallow: /print/upload");
     expect(robotText).toContain(`Sitemap: ${ORIGIN}/sitemap.xml`);
@@ -205,6 +208,7 @@ describe("crawler discovery", () => {
     expect(xml).toContain(`<loc>${ORIGIN}/print</loc>`);
     expect(xml).toContain(`<loc>${ORIGIN}/bot.txt</loc>`);
     expect(xml).toContain(`<loc>${ORIGIN}/llms.txt</loc>`);
+    expect(xml).toContain(`<loc>${ORIGIN}/openapi.json</loc>`);
     expect(xml).not.toContain("lastmod");
 
     const llms = await call("/llms.txt");
@@ -215,9 +219,50 @@ describe("crawler discovery", () => {
     expect(llmsText).toContain("50 USDC with x402 (Base or Solana), 50 USD by card or 75 AUD by PayID");
     expect(llmsText).toContain(`[bot.txt](${ORIGIN}/bot.txt)`);
     expect(llmsText).toContain(`[Offer JSON](${ORIGIN}/print)`);
+    expect(llmsText).toContain(`[OpenAPI](${ORIGIN}/openapi.json)`);
     expect(llmsTxt({ ...env, CARD: "off" } as unknown as Env)).not.toContain("by card");
     expect(robotsTxt(env)).toContain(`Sitemap: ${ORIGIN}/sitemap.xml`);
     expect(sitemapXml(env)).toContain(`<loc>${ORIGIN}/llms.txt</loc>`);
+  });
+
+  it("serves OpenAPI 3.1 with x402 discovery and unprotected free operations", async () => {
+    const response = await call("/openapi.json");
+    expect(response.status).toBe(200);
+    expect(response.headers.get("content-type")).toMatch(/application\/json/);
+    const spec = (await response.json()) as any;
+    expect(spec.openapi).toBe("3.1.0");
+    expect(spec.info).toMatchObject({
+      title: "print 🦋 – NeurIPS 2026 Sydney poster printing",
+      version: "1.0.0",
+      contact: { email: env.OPERATOR_EMAIL },
+    });
+    expect(spec.info["x-guidance"]).toContain("PUT /print/upload");
+    expect(spec.info["x-guidance"]).toContain("PAYMENT-SIGNATURE");
+    expect(spec.servers).toEqual([{ url: ORIGIN }]);
+    const orderPost = spec.paths["/print"].post;
+    expect(orderPost.operationId).toBe("order_poster");
+    expect(orderPost["x-payment-info"]).toEqual({
+      price: { mode: "fixed", currency: "USD", amount: "50.000000" },
+      protocols: [{ x402: {} }],
+    });
+    expect(orderPost.responses["402"].description).toBe("Payment Required");
+    expect(orderPost.requestBody.content["application/json"].schema).toEqual(ORDER_REQUEST_SCHEMA);
+    expect(orderPost.requestBody.content["application/json"].example).toEqual(ORDER_REQUEST_EXAMPLE);
+    expect(orderPost.responses["201"].content["application/json"].example).toEqual(ORDER_RESPONSE_EXAMPLE(env));
+    expect(orderPost.responses["201"].content["application/json"].schema.required).toContain("passphrase");
+    const freeOperations = [
+      ["/print", "get"],
+      ["/print/upload", "put"],
+      ["/print/{id}", "get"],
+      ["/print/payid", "post"],
+      ...(spec.paths["/print/checkout"] ? [["/print/checkout", "post"]] : []),
+    ];
+    for (const [path, method] of freeOperations) {
+      expect(spec.paths[path][method].security).toEqual([]);
+    }
+    expect(Object.keys(spec.paths).some((path: string) => path.includes("/admin"))).toBe(false);
+    expect(JSON.stringify(spec)).not.toContain("WW-AAAA-AAAA");
+    expect(openApi({ ...env, CARD: "off" } as unknown as Env).paths).not.toHaveProperty("/print/checkout");
   });
 });
 
@@ -494,22 +539,82 @@ describe("promo codes", () => {
     expect(payid.status).toBe(422);
     expect(((await payid.json()) as any).error).toBe("invalid_field");
     const tooLong = await post("/print", order({ promo_code: "x".repeat(33) }));
-    expect(tooLong.status).toBe(400);
-    expect(((await tooLong.json()) as any).error).toBe("invalid_field");
+    expect(tooLong.status).toBe(402);
+    expect(((await tooLong.json()) as any).invalid.error).toBe("invalid_field");
   });
 });
 
 describe("x402 order", () => {
-  it("validates before asking for payment", async () => {
-    expect((await post("/print", { name: "x" })).status).toBe(400);
+  it("returns invalid unpaid probes as 402 with validation details", async () => {
+    const empty = await post("/print", {});
+    expect(empty.status).toBe(402);
+    expect(empty.headers.get("payment-required")).toBeTruthy();
+    const emptyRequired = JSON.parse(atob(empty.headers.get("payment-required")!));
+    expect(emptyRequired.accepts[0].amount).toBe("50000000");
+    expect(emptyRequired.extensions.bazaar).toBeTruthy();
+    expect(((await empty.json()) as any).invalid).toMatchObject({
+      error: "missing_field",
+      message: "name is required",
+    });
+
+    const nonJson = await call("/print", { method: "POST", body: "not json" });
+    expect(nonJson.status).toBe(402);
+    expect(nonJson.headers.get("payment-required")).toBeTruthy();
+    expect(((await nonJson.json()) as any).invalid).toMatchObject({
+      error: "invalid_body",
+      message: "body must be JSON",
+    });
+
+    for (const header of ["payment-signature", "x-payment"]) {
+      const paidInvalid = await post("/print", {}, { [header]: "invalid-payment" });
+      expect(paidInvalid.status).toBe(400);
+      expect(((await paidInvalid.json()) as any).error).toBe("missing_field");
+    }
+    const invalidWithPromo = await post("/print", { promo_code: "WW-AAAA-AAAA" });
+    expect(invalidWithPromo.status).toBe(402);
+    expect(((await invalidWithPromo.json()) as any).invalid.error).toBe("missing_field");
+    expect(JSON.parse(atob(invalidWithPromo.headers.get("payment-required")!)).accepts[0].amount).toBe("50000000");
+    expect(facilitator.verify).toHaveLength(0);
+  });
+
+  it("returns validation details inside 402 for other unpaid invalid orders", async () => {
     const tooBig = await post("/print", order({ track: "workshop", size: "A0" }));
-    expect(tooBig.status).toBe(422);
-    expect(((await tooBig.json()) as any).error).toBe("does_not_fit_board");
+    expect(tooBig.status).toBe(402);
+    expect(((await tooBig.json()) as any).invalid.error).toBe("does_not_fit_board");
     const portrait = await post("/print", order({ orientation: "portrait" }));
-    expect(portrait.status).toBe(422);
+    expect(portrait.status).toBe(402);
+    expect(((await portrait.json()) as any).invalid.error).toBe("does_not_fit_board");
     const html = await post("/print", order({ pdf: "https://posters.test/page.html" }));
-    expect(((await html.json()) as any).error).toBe("not_a_pdf");
-    expect((await post("/print", order({ pdf: "http://posters.test/poster.pdf" }))).status).toBe(400);
+    expect(html.status).toBe(402);
+    expect(((await html.json()) as any).invalid.error).toBe("not_a_pdf");
+    const http = await post("/print", order({ pdf: "http://posters.test/poster.pdf" }));
+    expect(http.status).toBe(402);
+    expect(((await http.json()) as any).invalid.error).toBe("invalid_field");
+    expect(facilitator.verify).toHaveLength(0);
+  });
+
+  it("returns x402 v2 payment requirements with a valid Bazaar discovery extension", async () => {
+    const res = await post("/print", order());
+    expect(res.status).toBe(402);
+    const required = JSON.parse(atob(res.headers.get("payment-required")!));
+    const bazaar = required.extensions.bazaar;
+    expect(bazaar.info).toMatchObject({
+      input: {
+        type: "http",
+        method: "POST",
+        bodyType: "json",
+        body: ORDER_REQUEST_EXAMPLE,
+      },
+      output: { type: "json", example: ORDER_RESPONSE_EXAMPLE(env) },
+    });
+    expect(bazaar.schema).toBeTruthy();
+    expect(validateDiscoveryExtension(bazaar)).toMatchObject({ valid: true });
+  });
+
+  it("validates orders before asking for payment", async () => {
+    const invalidPromo = await post("/print", order({ promo_code: "WW-AAAA-AAAA" }));
+    expect(invalidPromo.status).toBe(422);
+    expect(((await invalidPromo.json()) as any).error).toBe("invalid_promo");
     expect(facilitator.verify).toHaveLength(0);
   });
 
@@ -523,6 +628,7 @@ describe("x402 order", () => {
       ["eip155:8453", "0x88A177F34a005B25Cd52D76b1Cc1440E66069F9c", "50000000", "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913"],
       ["solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp", "CMh6Hc5koFPgoqh9zPqw9svfYKqyU1enyATdNXG4gbj5", "50000000", "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v"],
     ]);
+    expect(required.extensions.bazaar).toBeTruthy();
   });
 
   it("settles, stores a paid order and alerts Discord", async () => {

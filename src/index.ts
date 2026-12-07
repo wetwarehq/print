@@ -2,10 +2,12 @@ import { Hono, type Context, type MiddlewareHandler } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { HTTPFacilitatorClient } from "@x402/core/server";
 import { ExactEvmScheme } from "@x402/evm/exact/server";
+import { bazaarResourceServerExtension } from "@x402/extensions/bazaar";
 import { ExactSvmScheme } from "@x402/svm/exact/server";
 import { paymentMiddleware, x402ResourceServer } from "@x402/hono";
 import { MAX_JSON_BYTES, MAX_UPLOAD_BYTES, PAPER, STATUSES, TRANSITIONS, type Status } from "./config";
-import { botTxt, llmsTxt, offer, robotsTxt, sitemapXml } from "./docs";
+import { botTxt, llmsTxt, openApi, offer, robotsTxt, sitemapXml } from "./docs";
+import { orderBazaarExtension } from "./discovery";
 import { docsPage, wantsHtml } from "./page";
 import { emailOperator, postDiscord, posterFile } from "./alert";
 import { sendOrderEmail, type EmailEvent } from "./email";
@@ -17,7 +19,14 @@ import { checkPoster, InputError, normalizePromoCode, parseOrder, startsWithPdf,
 export { Orders } from "./orders";
 
 type PromoSelection = { hash: string; label: string; stripeId?: string };
-type Vars = { order: OrderInput; orderId: string; passphrase: string; usdcPrice: string; promo: PromoSelection | null };
+type Vars = {
+  order: OrderInput;
+  orderId: string;
+  passphrase: string;
+  usdcPrice: string;
+  promo: PromoSelection | null;
+  invalidOrder?: { error: string; message: string };
+};
 type C = Context<{ Bindings: Env; Variables: Vars }>;
 
 const app = new Hono<{ Bindings: Env; Variables: Vars }>();
@@ -109,6 +118,7 @@ app.get("/sitemap.xml", (c) =>
   c.body(sitemapXml(c.env), 200, { "Content-Type": "application/xml; charset=utf-8" }),
 );
 app.get("/llms.txt", (c) => c.text(llmsTxt(c.env)));
+app.get("/openapi.json", (c) => c.json(openApi(c.env)));
 app.get("/bot.txt", (c) => c.text(botTxt(c.env)));
 app.get("/print/bot.txt", (c) => c.text(botTxt(c.env)));
 app.get("/print", (c) => {
@@ -151,7 +161,7 @@ app.put("/print/upload", async (c) => {
   return c.json({ upload: id, bytes: length }, 201);
 });
 
-const validateOrder: MiddlewareHandler<{ Bindings: Env; Variables: Vars }> = async (c, next) => {
+async function readOrder(c: C): Promise<void> {
   let body: unknown;
   try {
     body = await c.req.json();
@@ -161,6 +171,23 @@ const validateOrder: MiddlewareHandler<{ Bindings: Env; Variables: Vars }> = asy
   const order = parseOrder(body);
   await checkPoster(order.poster, c.env);
   c.set("order", order);
+}
+
+const validateOrder: MiddlewareHandler<{ Bindings: Env; Variables: Vars }> = async (c, next) => {
+  await readOrder(c);
+  await next();
+};
+
+const hasPaymentHeader = (c: C) =>
+  c.req.raw.headers.has("payment-signature") || c.req.raw.headers.has("x-payment");
+
+const validateX402Order: MiddlewareHandler<{ Bindings: Env; Variables: Vars }> = async (c, next) => {
+  try {
+    await readOrder(c);
+  } catch (err) {
+    if (!(err instanceof InputError) || hasPaymentHeader(c)) throw err;
+    c.set("invalidOrder", { error: err.code, message: err.message });
+  }
   await next();
 };
 
@@ -220,7 +247,8 @@ function x402(env: Env, price: string): MiddlewareHandler {
   if (cached) return cached;
   const server = new x402ResourceServer(new HTTPFacilitatorClient({ url: env.FACILITATOR_URL, timeoutMs: 30_000 }))
     .register(env.EVM_NETWORK as `${string}:${string}`, new ExactEvmScheme())
-    .register(env.SVM_NETWORK as `${string}:${string}`, new ExactSvmScheme());
+    .register(env.SVM_NETWORK as `${string}:${string}`, new ExactSvmScheme())
+    .registerExtension(bazaarResourceServerExtension);
   const amount = `$${price}`;
   const handler = paymentMiddleware(
     {
@@ -229,6 +257,7 @@ function x402(env: Env, price: string): MiddlewareHandler {
           { scheme: "exact", price: amount, network: env.EVM_NETWORK as `${string}:${string}`, payTo: env.PAY_TO_EVM, maxTimeoutSeconds: 300 },
           { scheme: "exact", price: amount, network: env.SVM_NETWORK as `${string}:${string}`, payTo: env.PAY_TO_SVM, maxTimeoutSeconds: 300 },
         ],
+        extensions: orderBazaarExtension(env),
         description: `Print one ${PAPER} NeurIPS poster, pickup at ICC Sydney`,
         mimeType: "application/json",
         serviceName: "wetware print",
@@ -260,8 +289,14 @@ function decodePaymentResponse(header: string | null): { transaction?: string; n
 app.post(
   "/print",
   jsonLimit,
-  validateOrder,
+  validateX402Order,
   async (c, next) => {
+    if (c.get("invalidOrder")) {
+      c.set("promo", null);
+      c.set("usdcPrice", c.env.PRICE_USDC);
+      await next();
+      return;
+    }
     const code = c.get("order").promo_code;
     let promo: PromoSelection | null = null;
     let price: string = c.env.PRICE_USDC;
@@ -279,10 +314,25 @@ app.post(
     await next();
   },
   async (c, next) => {
+    const invalidOrder = c.get("invalidOrder");
+    if (invalidOrder) {
+      await next();
+      if (c.res.status === 402) {
+        const response = c.res;
+        const headers = new Headers(response.headers);
+        const body = (await response.json()) as Record<string, unknown>;
+        const json = JSON.stringify({ ...body, invalid: invalidOrder });
+        c.res = new Response(json, { status: response.status, headers });
+        if (headers.has("content-length")) {
+          c.res.headers.set("content-length", String(new TextEncoder().encode(json).byteLength));
+        }
+      }
+      return;
+    }
     c.set("orderId", newId());
     c.set("passphrase", newPassphrase());
     const promo = c.get("promo");
-    const hasPayment = Boolean(c.req.header("payment-signature") || c.req.header("x-payment"));
+    const hasPayment = hasPaymentHeader(c);
     if (promo && hasPayment && !(await store(c.env).redeemPromo(promo.hash, c.get("orderId")))) {
       throw new InputError("invalid_promo", "promo code is invalid or already used", 422);
     }

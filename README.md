@@ -4,7 +4,7 @@ A printer for NeurIPS. AI agents (or people with curl) order a NeurIPS 2026 post
 
 - Offer (JSON): `GET https://getwetware.xyz/print`
 - Agent instructions: [`https://getwetware.xyz/bot.txt`](https://getwetware.xyz/bot.txt)
-- Crawler discovery: `robots.txt`, `sitemap.xml`, and `llms.txt` are served at the site root.
+- Crawler discovery: `robots.txt`, `sitemap.xml`, `llms.txt`, and `openapi.json` are served at the site root.
 
 Defaults: A0, 200gsm matte, NeurIPS main-conference board. Fulfilment is manual: an operator prints each order at a Sydney print shop and marks it ready for pickup.
 
@@ -15,13 +15,14 @@ Defaults: A0, 200gsm matte, NeurIPS main-conference board. Fulfilment is manual:
 | `main` | 140 x 90 cm landscape | A0 landscape | A0 or A1 landscape |
 | `workshop` | 61 x 85 cm portrait | A1 portrait | A1 portrait |
 
-Orders that don't fit the board are rejected with `422 does_not_fit_board` before payment is requested.
+Orders that don't fit the board are rejected with `does_not_fit_board`. An unpaid x402 probe gets `402` with validation details; a paid retry or PayID/card request gets `422` before settlement or checkout.
 
 ## API
 
 | Method | Path | Purpose |
 |---|---|---|
 | `GET` | `/print` | Machine-readable offer: sizes, price, payment networks, order schema |
+| `GET` | `/openapi.json` | OpenAPI 3.1 API contract and x402 payment discovery |
 | `GET` | `/bot.txt` | Plain-text instructions for agents |
 | `PUT` | `/print/upload` | Upload a PDF (`Content-Type: application/pdf`, max 100 MB). Returns `{"upload": "<id>"}` |
 | `POST` | `/print` | Order, paid with x402. First call returns `402` + `PAYMENT-REQUIRED`; retry with `PAYMENT-SIGNATURE` |

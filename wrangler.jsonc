@@ -12,6 +12,7 @@
     { "pattern": "getwetware.xyz/robots.txt", "zone_name": "getwetware.xyz" },
     { "pattern": "getwetware.xyz/sitemap.xml", "zone_name": "getwetware.xyz" },
     { "pattern": "getwetware.xyz/llms.txt", "zone_name": "getwetware.xyz" },
+    { "pattern": "getwetware.xyz/openapi.json", "zone_name": "getwetware.xyz" },
     { "pattern": "getwetware.xyz/print*", "zone_name": "getwetware.xyz" },
     { "pattern": "getwetware.xyz/bot.txt", "zone_name": "getwetware.xyz" }
   ],

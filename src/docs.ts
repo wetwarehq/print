@@ -1,11 +1,18 @@
 import { cardOn } from "./stripe";
 import { BOARDS, MAX_UPLOAD_BYTES, PAPER, PICKUP_DATES, REPO, SIZES, STATUSES } from "./config";
+import {
+  ORDER_REQUEST_EXAMPLE,
+  ORDER_REQUEST_SCHEMA,
+  ORDER_RESPONSE_EXAMPLE,
+  ORDER_RESPONSE_SCHEMA,
+} from "./discovery";
 
 export function robotsTxt(env: Env): string {
   return `User-agent: *
 Allow: /print
 Allow: /bot.txt
 Allow: /llms.txt
+Allow: /openapi.json
 Disallow: /print/admin
 Disallow: /print/upload
 
@@ -14,7 +21,7 @@ Sitemap: ${env.ORIGIN}/sitemap.xml
 }
 
 export function sitemapXml(env: Env): string {
-  const urls = [`${env.ORIGIN}/print`, `${env.ORIGIN}/bot.txt`, `${env.ORIGIN}/llms.txt`];
+  const urls = [`${env.ORIGIN}/print`, `${env.ORIGIN}/bot.txt`, `${env.ORIGIN}/llms.txt`, `${env.ORIGIN}/openapi.json`];
   return `<?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
 ${urls.map((url) => `  <url><loc>${url}</loc></url>`).join("\n")}
@@ -31,8 +38,261 @@ export function llmsTxt(env: Env): string {
 ## Docs
 - [bot.txt](${env.ORIGIN}/bot.txt): full ordering instructions for agents
 - [Offer JSON](${env.ORIGIN}/print): price, sizes and endpoints (send Accept: application/json)
+- [OpenAPI](${env.ORIGIN}/openapi.json): machine-readable API and x402 payment metadata
 - [Source](${REPO}): README and code
 `;
+}
+
+export function openApi(env: Env) {
+  const card = cardOn(env);
+  const errorSchema = {
+    type: "object",
+    properties: { error: { type: "string" }, message: { type: "string" } },
+    required: ["error", "message"],
+  };
+  const requestBody = {
+    required: true,
+    content: {
+      "application/json": {
+        schema: ORDER_REQUEST_SCHEMA,
+        example: ORDER_REQUEST_EXAMPLE,
+      },
+    },
+  };
+  const validationResponses = {
+    "400": {
+      description: "Invalid request body or fields.",
+      content: { "application/json": { schema: errorSchema } },
+    },
+    "404": {
+      description: "The referenced upload does not exist.",
+      content: { "application/json": { schema: errorSchema } },
+    },
+    "413": {
+      description: "The request body or linked PDF exceeds the size limit.",
+      content: { "application/json": { schema: errorSchema } },
+    },
+    "415": {
+      description: "The linked URL does not return a PDF.",
+      content: { "application/json": { schema: errorSchema } },
+    },
+    "422": {
+      description: "Valid JSON with an invalid order or promotion code.",
+      content: { "application/json": { schema: errorSchema } },
+    },
+  };
+
+  const paths: Record<string, Record<string, unknown>> = {
+    "/print": {
+      get: {
+        operationId: "get_print_offer",
+        summary: "Get the print service offer",
+        security: [],
+        responses: {
+          "200": {
+            description: "Current offer, pricing, sizes, and endpoints.",
+            content: { "application/json": { schema: { type: "object" }, example: offer(env) } },
+          },
+        },
+      },
+      post: {
+        operationId: "order_poster",
+        summary: "Order a NeurIPS poster with x402",
+        "x-payment-info": {
+          price: { mode: "fixed", currency: "USD", amount: Number(env.PRICE_USDC).toFixed(6) },
+          protocols: [{ x402: {} }],
+        },
+        requestBody,
+        responses: {
+          "201": {
+            description: "Order created after payment settles.",
+            content: {
+              "application/json": {
+                schema: ORDER_RESPONSE_SCHEMA,
+                example: ORDER_RESPONSE_EXAMPLE(env),
+              },
+            },
+          },
+          "402": {
+            description: "Payment Required",
+            headers: {
+              "PAYMENT-REQUIRED": {
+                description: "Base64-encoded x402 v2 payment requirements.",
+                schema: { type: "string" },
+              },
+            },
+            content: {
+              "application/json": {
+                schema: {
+                  type: "object",
+                  properties: {
+                    error: { type: "string" },
+                    message: { type: "string" },
+                    docs: { type: "string", format: "uri" },
+                    invalid: {
+                      type: "object",
+                      properties: { error: { type: "string" }, message: { type: "string" } },
+                      required: ["error", "message"],
+                    },
+                  },
+                  required: ["error", "message"],
+                },
+              },
+            },
+          },
+          ...validationResponses,
+        },
+      },
+    },
+    "/print/upload": {
+      put: {
+        operationId: "upload_poster",
+        summary: "Upload a poster PDF",
+        security: [],
+        requestBody: {
+          required: true,
+          content: { "application/pdf": { schema: { type: "string", format: "binary" } } },
+        },
+        responses: {
+          "201": {
+            description: "PDF uploaded.",
+            content: {
+              "application/json": {
+                schema: {
+                  type: "object",
+                  properties: { upload: { type: "string" }, bytes: { type: "integer" } },
+                  required: ["upload", "bytes"],
+                },
+                example: { upload: "abcdefghijklmnop", bytes: 2048 },
+              },
+            },
+          },
+          "400": { description: "Invalid or missing PDF upload." },
+          "413": { description: "PDF exceeds the upload limit." },
+          "415": { description: "Content is not a PDF." },
+        },
+      },
+    },
+    "/print/{id}": {
+      get: {
+        operationId: "get_order_status",
+        summary: "Get public order status",
+        security: [],
+        parameters: [{ name: "id", in: "path", required: true, schema: { type: "string" } }],
+        responses: {
+          "200": { description: "Public order status.", content: { "application/json": { schema: { type: "object" } } } },
+          "404": { description: "Order not found.", content: { "application/json": { schema: errorSchema } } },
+        },
+      },
+    },
+    "/print/payid": {
+      post: {
+        operationId: "create_payid_order",
+        summary: "Create an order payable by PayID",
+        security: [],
+        requestBody,
+        responses: {
+          "202": {
+            description: "Order awaiting PayID payment.",
+            content: {
+              "application/json": {
+                schema: {
+                  type: "object",
+                  properties: {
+                    id: { type: "string" },
+                    status: { type: "string", const: "awaiting_payment" },
+                    status_url: { type: "string", format: "uri" },
+                    passphrase: { type: "string" },
+                    payid: {
+                      type: "object",
+                      properties: {
+                        payid: { type: "string" },
+                        amount: { type: "string" },
+                        currency: { type: "string", const: "AUD" },
+                        reference: { type: "string" },
+                      },
+                      required: ["payid", "amount", "currency", "reference"],
+                    },
+                    message: { type: "string" },
+                  },
+                  required: ["id", "status", "status_url", "passphrase", "payid", "message"],
+                },
+                example: {
+                  id: "abcdefghijklmnopqrstuvwxyz234567",
+                  status: "awaiting_payment",
+                  status_url: `${env.ORIGIN}/print/abcdefghijklmnopqrstuvwxyz234567`,
+                  passphrase: "amber-monarch-harbour",
+                  payid: {
+                    payid: env.PAYID,
+                    amount: env.PRICE_AUD,
+                    currency: "AUD",
+                    reference: "abcdefghijklmnopqrstuvwxyz234567",
+                  },
+                  message: `Pay ${env.PRICE_AUD} AUD to PayID ${env.PAYID} with reference abcdefghijklmnopqrstuvwxyz234567.`,
+                },
+              },
+            },
+          },
+          ...validationResponses,
+        },
+      },
+    },
+  };
+
+  if (card) {
+    paths["/print/checkout"] = {
+      post: {
+        operationId: "create_card_checkout",
+        summary: "Create a card Checkout session for a poster order",
+        security: [],
+        requestBody,
+        responses: {
+          "202": {
+            description: "Order awaiting card payment; send checkout_url to a human to complete payment.",
+            content: {
+              "application/json": {
+                schema: {
+                  type: "object",
+                  properties: {
+                    id: { type: "string" },
+                    status: { type: "string", const: "awaiting_payment" },
+                    status_url: { type: "string", format: "uri" },
+                    passphrase: { type: "string" },
+                    checkout_url: { type: "string", format: "uri" },
+                    message: { type: "string" },
+                  },
+                  required: ["id", "status", "status_url", "passphrase", "checkout_url", "message"],
+                },
+              },
+            },
+          },
+          ...validationResponses,
+        },
+      },
+    };
+  }
+
+  const guidance = [
+    "1. Upload a PDF with PUT /print/upload.",
+    "2. POST /print with JSON using the returned upload id or an HTTPS PDF URL.",
+    "3. On HTTP 402, sign the PAYMENT-REQUIRED challenge and retry with PAYMENT-SIGNATURE.",
+    `Raise the client payment cap to ${env.PRICE_USDC} USD. Include promo_code only if you were given one.`,
+    `Alternatively, use POST /print/payid for ${env.PRICE_AUD} AUD by PayID${card ? `, or POST /print/checkout for ${env.STRIPE_PRICE} ${env.STRIPE_CURRENCY.toUpperCase()} by card` : ""}.`,
+    `Full instructions: ${env.ORIGIN}/bot.txt`,
+  ].join(" ");
+
+  return {
+    openapi: "3.1.0",
+    info: {
+      title: "print 🦋 – NeurIPS 2026 Sydney poster printing",
+      version: "1.0.0",
+      description: `Order a NeurIPS 2026 conference poster for pickup at ICC Sydney. One poster costs ${env.PRICE_USDC} USDC via x402.`,
+      contact: { email: env.OPERATOR_EMAIL },
+      "x-guidance": guidance,
+    },
+    servers: [{ url: env.ORIGIN }],
+    paths,
+  };
 }
 
 export function offer(env: Env) {
@@ -112,14 +372,14 @@ Poster printing for NeurIPS 2026 Sydney. Agents order over HTTP and pay with x40
 Product: ${PAPER}, A0 by default. Pickup: ${env.PICKUP}.
 Price: ${env.PRICE_USDC} USDC per poster (x402)${card ? `, ${env.PRICE_AUD} AUD by PayID, or ${env.STRIPE_PRICE} ${env.STRIPE_CURRENCY.toUpperCase()} by card` : ` or ${env.PRICE_AUD} AUD by PayID`}.
 Fulfilment is manual: posters are printed in Sydney on business days.
-Machine-readable offer: GET ${base}
+Machine-readable offer: GET ${base}; OpenAPI: GET ${env.ORIGIN}/openapi.json
 Source and docs: ${REPO}
 
 ## Boards
 
 NeurIPS main conference board: 140 x 90 cm landscape. A0 landscape fits.
 NeurIPS workshop board: 61 x 85 cm portrait. A1 portrait fits; A0 does not.
-Orders that do not fit the chosen board are rejected with 422 does_not_fit_board.
+Orders that do not fit the chosen board are rejected with does_not_fit_board. An unpaid x402 probe receives 402 with validation details; a paid retry or PayID/card request receives 422 before settlement or checkout.
 
 ## 1. Provide the poster
 
@@ -156,7 +416,7 @@ x402 clients cap payments at 1 USD by default; raise the cap to ${env.PRICE_USDC
   });
   const res = await pay("${base}", { method: "POST", headers: { "Content-Type": "application/json" }, body });
 
-Validation errors (400/404/413/415/422) are returned before any payment is requested.
+Malformed unpaid POST /print requests receive HTTP 402 with an "invalid" error detail in the JSON body. Paid retries with invalid input, and invalid requests to PayID or card endpoints, return a 4xx response before payment is settled or a card session is created. A missing or used promotion code on an otherwise valid order returns 422.
 
 ## 2b. Or pay by PayID (AUD)
 
