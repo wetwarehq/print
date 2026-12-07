@@ -4,7 +4,7 @@ import { HTTPFacilitatorClient } from "@x402/core/server";
 import { ExactEvmScheme } from "@x402/evm/exact/server";
 import { ExactSvmScheme } from "@x402/svm/exact/server";
 import { paymentMiddleware, x402ResourceServer } from "@x402/hono";
-import { MAX_JSON_BYTES, MAX_UPLOAD_BYTES, PAPER, STATUSES, TRANSITIONS, type Status } from "./config";
+import { MAX_JSON_BYTES, MAX_UPLOAD_BYTES, PAPER, STATUSES, TRANSITIONS, usdcPrice, type Status } from "./config";
 import { botTxt, offer } from "./docs";
 import { docsPage, wantsHtml } from "./page";
 import { emailOperator, postDiscord, posterFile } from "./alert";
@@ -16,7 +16,7 @@ import { checkPoster, InputError, parseOrder, startsWithPdf, uploadKey, type Ord
 
 export { Orders } from "./orders";
 
-type Vars = { order: OrderInput; orderId: string; passphrase: string };
+type Vars = { order: OrderInput; orderId: string; passphrase: string; usdcPrice: string };
 type C = Context<{ Bindings: Env; Variables: Vars }>;
 
 const app = new Hono<{ Bindings: Env; Variables: Vars }>();
@@ -150,21 +150,22 @@ const jsonLimit = bodyLimit({
   onError: (c) => fail(c as C, 413, "body_too_large", `body must be at most ${MAX_JSON_BYTES} bytes`),
 });
 
-let payment: { key: string; handler: MiddlewareHandler } | undefined;
+const payments = new Map<string, MiddlewareHandler>();
 
-function x402(env: Env): MiddlewareHandler {
-  const key = [env.FACILITATOR_URL, env.EVM_NETWORK, env.SVM_NETWORK, env.PAY_TO_EVM, env.PAY_TO_SVM, env.PRICE_USDC].join("|");
-  if (payment?.key === key) return payment.handler;
+function x402(env: Env, price: string): MiddlewareHandler {
+  const key = [env.FACILITATOR_URL, env.EVM_NETWORK, env.SVM_NETWORK, env.PAY_TO_EVM, env.PAY_TO_SVM, env.PRICE_USDC, price].join("|");
+  const cached = payments.get(key);
+  if (cached) return cached;
   const server = new x402ResourceServer(new HTTPFacilitatorClient({ url: env.FACILITATOR_URL, timeoutMs: 30_000 }))
     .register(env.EVM_NETWORK as `${string}:${string}`, new ExactEvmScheme())
     .register(env.SVM_NETWORK as `${string}:${string}`, new ExactSvmScheme());
-  const price = `$${env.PRICE_USDC}`;
+  const amount = `$${price}`;
   const handler = paymentMiddleware(
     {
       "POST /print": {
         accepts: [
-          { scheme: "exact", price, network: env.EVM_NETWORK as `${string}:${string}`, payTo: env.PAY_TO_EVM, maxTimeoutSeconds: 300 },
-          { scheme: "exact", price, network: env.SVM_NETWORK as `${string}:${string}`, payTo: env.PAY_TO_SVM, maxTimeoutSeconds: 300 },
+          { scheme: "exact", price: amount, network: env.EVM_NETWORK as `${string}:${string}`, payTo: env.PAY_TO_EVM, maxTimeoutSeconds: 300 },
+          { scheme: "exact", price: amount, network: env.SVM_NETWORK as `${string}:${string}`, payTo: env.PAY_TO_SVM, maxTimeoutSeconds: 300 },
         ],
         description: `Print one ${PAPER} NeurIPS poster, pickup at ICC Sydney`,
         mimeType: "application/json",
@@ -173,7 +174,7 @@ function x402(env: Env): MiddlewareHandler {
           contentType: "application/json",
           body: {
             error: "payment_required",
-            message: `Pay ${env.PRICE_USDC} USDC with x402 (PAYMENT-SIGNATURE header), or POST the same body to /print/payid.`,
+            message: `Pay ${price} USDC with x402 (PAYMENT-SIGNATURE header), or POST the same body to /print/payid.`,
             docs: `${env.ORIGIN}/bot.txt`,
           },
         }),
@@ -181,7 +182,7 @@ function x402(env: Env): MiddlewareHandler {
     },
     server,
   );
-  payment = { key, handler };
+  payments.set(key, handler);
   return handler;
 }
 
@@ -199,6 +200,10 @@ app.post(
   jsonLimit,
   validateOrder,
   async (c, next) => {
+    c.set("usdcPrice", usdcPrice(c.env, c.get("order").pickup_date));
+    await next();
+  },
+  async (c, next) => {
     c.set("orderId", newId());
     c.set("passphrase", newPassphrase());
     await next();
@@ -207,7 +212,7 @@ app.post(
     if (!settled?.transaction) return;
     const order = buildOrder(c.get("orderId"), c.get("passphrase"), c.get("order"), "paid", {
       method: "x402",
-      amount: c.env.PRICE_USDC,
+      amount: c.get("usdcPrice"),
       currency: "USDC",
       network: settled.network,
       transaction: settled.transaction,
@@ -222,7 +227,7 @@ app.post(
     alert(c, order, describe(order, c.env));
     email(c, order, "created");
   },
-  (c, next) => x402(c.env)(c, next),
+  (c, next) => x402(c.env, c.get("usdcPrice"))(c, next),
   (c) => {
     const id = c.get("orderId");
     const input = c.get("order");
@@ -235,7 +240,7 @@ app.post(
         ...input,
         paper: PAPER,
         pickup: c.env.PICKUP,
-        price: { amount: c.env.PRICE_USDC, currency: "USDC" },
+        price: { amount: c.get("usdcPrice"), currency: "USDC" },
       },
       201,
     );

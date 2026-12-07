@@ -15,7 +15,12 @@ export function offer(env: Env) {
       boards: BOARDS,
     },
     price: {
-      x402: { amount: env.PRICE_USDC, currency: "USDC" },
+      x402: {
+        amount: env.PRICE_USDC,
+        currency: "USDC",
+        later_amount: env.PRICE_USDC_LATER,
+        note: `${env.PRICE_USDC} USDC for same-day pickup (pickup_date today in Sydney, or omitted); ${env.PRICE_USDC_LATER} USDC when pickup_date is tomorrow or later`,
+      },
       payid: { amount: env.PRICE_AUD, currency: "AUD" },
       ...(card && { card: { amount: env.STRIPE_PRICE, currency: env.STRIPE_CURRENCY.toUpperCase() } }),
     },
@@ -73,7 +78,7 @@ export function botTxt(env: Env): string {
 Poster printing for NeurIPS 2026 Sydney. Agents order over HTTP and pay with x402${card ? ",\nPayID, or a card checkout link for a human" : "\nor PayID"}. Run by ${env.OPERATOR}, Sydney.
 
 Product: ${PAPER}, A0 by default. Pickup: ${env.PICKUP}.
-Price: ${env.PRICE_USDC} USDC per poster (x402)${card ? `, ${env.PRICE_AUD} AUD by PayID, or ${env.STRIPE_PRICE} ${env.STRIPE_CURRENCY.toUpperCase()} by card` : ` or ${env.PRICE_AUD} AUD by PayID`}.
+Price: ${env.PRICE_USDC} USDC same-day pickup or ${env.PRICE_USDC_LATER} USDC for next day or later (x402)${card ? `, ${env.PRICE_AUD} AUD by PayID, or ${env.STRIPE_PRICE} ${env.STRIPE_CURRENCY.toUpperCase()} by card` : ` or ${env.PRICE_AUD} AUD by PayID`}.
 Fulfilment is manual: posters are printed in Sydney on business days.
 Machine-readable offer: GET ${base}
 Source and docs: ${REPO}
@@ -100,6 +105,8 @@ POST ${base}
 Content-Type: application/json
 {"name":"Ada Lovelace","contact":"ada@example.com","pdf":"https://example.com/poster.pdf",
  "track":"main","size":"A0","pickup_date":"2026-12-08","notes":"Poster #1234"}
+
+Price is chosen from pickup_date (today or omitted = same day, Sydney time); the 402 states the exact amount.
 
 The first response is HTTP 402 with a PAYMENT-REQUIRED header (x402 v2).
 Sign one of the accepted requirements and repeat the identical request with a

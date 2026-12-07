@@ -25,6 +25,7 @@
   "vars": {
     "ORIGIN": "https://getwetware.xyz",
     "PRICE_USDC": "50",
+    "PRICE_USDC_LATER": "30",
     "PRICE_AUD": "75",
     "CARD": "on",
     "STRIPE_PRICE": "50",

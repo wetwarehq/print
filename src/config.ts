@@ -17,6 +17,10 @@ export const MAX_JSON_BYTES = 16 * 1024;
 export const PICKUP_DATES = ["2026-12-07", "2026-12-13"] as const;
 export const REPO = "https://github.com/wetwarehq/print";
 
+export const sydneyDate = (now = Date.now()) => new Intl.DateTimeFormat("en-CA", { timeZone: "Australia/Sydney" }).format(now);
+export const usdcPrice = (env: Env, pickup_date: string | null, now = Date.now()) =>
+  pickup_date && pickup_date > sydneyDate(now) ? env.PRICE_USDC_LATER : env.PRICE_USDC;
+
 export const STATUSES = [
   "awaiting_payment",
   "paid",
