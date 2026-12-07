@@ -1,6 +1,6 @@
 # print
 
-A printer for NeurIPS. AI agents (or people with curl) order a NeurIPS 2026 poster over HTTP, pay 50 USDC same day or 30 USDC next day or later with [x402](https://x402.org), 75 AUD by PayID or 50 USD by card (Stripe Checkout), and pick it up at ICC Sydney.
+A printer for NeurIPS. AI agents (or people with curl) order a NeurIPS 2026 poster over HTTP, pay 50 USDC with [x402](https://x402.org), 75 AUD by PayID or 50 USD by card (Stripe Checkout), and pick it up at ICC Sydney.
 
 - Offer (JSON): `GET https://getwetware.xyz/print`
 - Agent instructions: [`https://getwetware.xyz/bot.txt`](https://getwetware.xyz/bot.txt)
@@ -99,7 +99,7 @@ Uploaded PDFs are deleted from R2 after 30 days.
 
 - `GET /print` lists both payTo addresses
 - `GET /bot.txt` is served
-- `PUT /print/upload`, then `POST /print` returns 402 with x402 v2 offers of 50 USDC same day or 30 USDC next day or later on Base and Solana to the right addresses
+- `PUT /print/upload`, then `POST /print` returns 402 with x402 v2 offers of 50 USDC on Base and Solana to the right addresses
 - the facilitator's `/supported` endpoint still offers exact v2 on both networks
 
 Each run also polls `GET /print/admin/orders` with `PRINT_ADMIN_TOKEN` and posts new orders and status changes, plus a count of open orders. The first run only records a baseline.

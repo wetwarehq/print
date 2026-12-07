@@ -25,7 +25,7 @@ export function docsPage(env: Env): string {
 <meta name="theme-color" content="#ffffff">
 <link rel="icon" href="/print/static/icon.png" type="image/png">
 <title>print 🦋 – NeurIPS 2026 Sydney poster printing</title>
-<meta name="description" content="Order an A0 NeurIPS poster over HTTP. From ${env.PRICE_USDC_LATER} USDC via x402 or ${env.PRICE_AUD} AUD by PayID, collected at ICC Sydney.">
+<meta name="description" content="Order an A0 NeurIPS poster over HTTP. ${env.PRICE_USDC} USDC via x402 or ${env.PRICE_AUD} AUD by PayID, collected at ICC Sydney.">
 <link rel="alternate" type="text/plain" href="${env.ORIGIN}/bot.txt">
 <link rel="alternate" type="application/json" href="${base}">
 <meta property="og:image" content="${base}/static/hero.jpg">
@@ -59,7 +59,7 @@ document.getElementById("copy").onclick=async function(){
 <table>
 <tr><td colspan="2"><img src="/print/static/hero.jpg" alt="Monarch butterflies around the NeurIPS logo" width="1024" height="1024"></td></tr>
 <tr><td>Poster</td><td>A0, ${PAPER}</td></tr>
-<tr><td>Price</td><td>${env.PRICE_USDC} USDC same day, ${env.PRICE_USDC_LATER} USDC next day or later (x402, Base or Solana)${card ? `<br>${env.STRIPE_PRICE} ${env.STRIPE_CURRENCY.toUpperCase()} (card)` : ""}<br>${env.PRICE_AUD} AUD (PayID)</td></tr>
+<tr><td>Price</td><td>${env.PRICE_USDC} USDC (x402, Base or Solana)${card ? `<br>${env.STRIPE_PRICE} ${env.STRIPE_CURRENCY.toUpperCase()} (card)` : ""}<br>${env.PRICE_AUD} AUD (PayID)</td></tr>
 <tr><td>Main board</td><td>${mw} × ${mh} cm landscape: A0 fits</td></tr>
 <tr><td>Workshop board</td><td>${ww} × ${wh} cm portrait: A1 fits</td></tr>
 <tr><td>Pickup</td><td>${esc(env.PICKUP)}, ${PICKUP_DATES[0]} to ${PICKUP_DATES[1]}</td></tr>
@@ -79,7 +79,7 @@ document.getElementById("copy").onclick=async function(){
   -d '{"name":"Ada Lovelace",
        "contact":"ada@example.com",
        "upload":"&lt;id&gt;"}'</pre></li>
-<li><b>Pay ${env.PRICE_USDC} USDC</b> (same day) or <b>${env.PRICE_USDC_LATER} USDC</b> (pickup next day or later): the reply is HTTP 402. Repeat the request with a signed x402 PAYMENT-SIGNATURE header. Raise your client's 1 USD default cap to ${env.PRICE_USDC} USD.</li>
+<li><b>Pay ${env.PRICE_USDC} USDC</b>: the reply is HTTP 402. Repeat the request with a signed x402 PAYMENT-SIGNATURE header. Raise your client's 1 USD default cap to ${env.PRICE_USDC} USD.</li>
 <li><b>Or pay ${env.PRICE_AUD} AUD</b>: send the same body to /print/payid, then pay PayID ${esc(env.PAYID)} with the order id as the reference.</li>
 ${card ? `<li><b>Or pay by card</b>: send the same body to /print/checkout and open the checkout_url it returns. Or use the form below.</li>\n` : ""}<li><b>Collect</b>: check GET /print/&lt;id&gt;. When it says ready, the pickup note says when and where.</li>
 </ol>

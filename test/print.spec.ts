@@ -8,12 +8,10 @@ import worker from "../src";
 import { tinyPdf } from "./fixtures";
 import { botTxt, offer } from "../src/docs";
 import { docsPage } from "../src/page";
-import { sydneyDate, usdcPrice } from "../src/config";
 
 const ORIGIN = "https://getwetware.xyz";
 const PDF_URL = "https://posters.test/poster.pdf";
 const TX = "0x" + "ab".repeat(32);
-let settlementTx = TX;
 const account = privateKeyToAccount(("0x" + "11".repeat(32)) as `0x${string}`);
 const discord: { via: string; body: unknown; file?: { name: string; text: string }; preview?: string }[] = [];
 
@@ -50,7 +48,6 @@ beforeEach(() => {
   facilitator.verify.length = 0;
   facilitator.settle.length = 0;
   facilitator.settleOk = true;
-  settlementTx = TX;
   vi.spyOn(globalThis, "fetch").mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) => {
     const req = new Request(input, init);
     const url = new URL(req.url);
@@ -73,7 +70,7 @@ beforeEach(() => {
       if (url.pathname === "/settle") {
         facilitator.settle.push(body);
         return facilitator.settleOk
-          ? Response.json({ success: true, transaction: settlementTx, network: "eip155:8453", payer: account.address })
+          ? Response.json({ success: true, transaction: TX, network: "eip155:8453", payer: account.address })
           : Response.json({ success: false, errorReason: "insufficient_funds", transaction: "", network: "eip155:8453" });
       }
     }
@@ -147,16 +144,11 @@ describe("docs", () => {
     const bot = await call("/bot.txt");
     expect(bot.status).toBe(200);
     const text = await bot.text();
-    expect(text).toContain("50 USDC same-day pickup or 30 USDC for next day or later (x402)");
+    expect(text).toContain("50 USDC");
     expect(text).toContain("+61466686452");
     const offer = await call("/print");
     const json = (await offer.json()) as any;
-    expect(json.price.x402).toEqual({
-      amount: "50",
-      currency: "USDC",
-      later_amount: "30",
-      note: "50 USDC for same-day pickup (pickup_date today in Sydney, or omitted); 30 USDC when pickup_date is tomorrow or later",
-    });
+    expect(json.price.x402).toEqual({ amount: "50", currency: "USDC" });
     expect(json.payment.x402.networks.map((n: any) => n.payTo)).toEqual([
       "0x88A177F34a005B25Cd52D76b1Cc1440E66069F9c",
       "CMh6Hc5koFPgoqh9zPqw9svfYKqyU1enyATdNXG4gbj5",
@@ -170,8 +162,7 @@ describe("docs page", () => {
     expect(html.headers.get("content-type")).toMatch(/text\/html/);
     expect(html.headers.get("vary")).toBe("Accept");
     const body = await html.text();
-    expect(body).toContain("50 USDC same day, 30 USDC next day or later (x402, Base or Solana)");
-    expect(body).toContain("Pay 50 USDC</b> (same day) or <b>30 USDC</b> (pickup next day or later)");
+    expect(body).toContain("50 USDC");
     expect(body).toContain("+61466686452");
     expect(body).toContain("https://x.com/wetwarehq");
     expect(body).toContain("Copy instructions for agent");
@@ -181,16 +172,6 @@ describe("docs page", () => {
       const res = await call("/print", accept ? { headers: { Accept: accept } } : {});
       expect(res.headers.get("content-type")).toMatch(/application\/json/);
     }
-  });
-});
-
-describe("USDC pricing", () => {
-  it("uses the Sydney date boundary for same-day and later pickups", () => {
-    const now = Date.parse("2026-12-07T13:30:00Z");
-    expect(sydneyDate(now)).toBe("2026-12-08");
-    expect(usdcPrice(env, "2026-12-08", now)).toBe("50");
-    expect(usdcPrice(env, "2026-12-09", now)).toBe("30");
-    expect(usdcPrice(env, null, now)).toBe("50");
   });
 });
 
@@ -221,12 +202,11 @@ describe("x402 order", () => {
   });
 
   it("settles, stores a paid order and alerts Discord", async () => {
-    const res = await payAndOrder(order());
+    const res = await payAndOrder(order({ pickup_date: "2026-12-08" }));
     expect(res.status).toBe(201);
     expect(res.headers.get("payment-response")).toBeTruthy();
     const created = (await res.json()) as any;
     expect(created.status).toBe("paid");
-    expect(created.price.amount).toBe("50");
     expect(created.passphrase).toMatch(/^[a-z]+-[a-z]+-[a-z]+$/);
     expect(facilitator.settle).toHaveLength(1);
     expect(emails).toHaveLength(1);
@@ -235,7 +215,6 @@ describe("x402 order", () => {
 
     const status = (await (await call(`/print/${created.id}`)).json()) as any;
     expect(status.status).toBe("paid");
-    expect(status.payment.amount).toBe("50");
     expect(status.payment.transaction).toBe(TX);
     expect(status.contact).toBeUndefined();
     expect(discord).toHaveLength(1);
@@ -246,24 +225,6 @@ describe("x402 order", () => {
     expect(ops[0].subject).toBe(`print 🦋 · Print: ${created.id} (A0 landscape)`);
     expect(ops[0].attachments).toMatchObject([{ filename: `${created.id}.pdf`, type: "application/pdf", disposition: "attachment" }]);
     expect(new TextDecoder().decode(ops[0].attachments[0].content)).toBe("%PDF-1.7\n%full\n");
-  });
-
-  it("offers and settles 30 USDC for pickup tomorrow in Sydney", async () => {
-    const pickup_date = sydneyDate(Date.now() + 86_400_000);
-    const body = order({ pickup_date });
-    const unpaid = await post("/print", body);
-    expect(unpaid.status).toBe(402);
-    const required = JSON.parse(atob(unpaid.headers.get("payment-required")!));
-    expect(required.accepts.map((a: any) => a.amount)).toEqual(["30000000", "30000000"]);
-    expect(((await unpaid.json()) as any).message).toContain("Pay 30 USDC");
-
-    settlementTx = "0x" + "cd".repeat(32);
-    const res = await payAndOrder(body);
-    expect(res.status).toBe(201);
-    const created = (await res.json()) as any;
-    expect(created.price.amount).toBe("30");
-    const status = (await (await call(`/print/${created.id}`)).json()) as any;
-    expect(status.payment.amount).toBe("30");
   });
 
   it("falls back to the webhook when the bot can't post", async () => {
