@@ -39,6 +39,7 @@ export function llmsTxt(env: Env): string {
 - [bot.txt](${env.ORIGIN}/bot.txt): full ordering instructions for agents
 - [Offer JSON](${env.ORIGIN}/print): price, sizes and endpoints (send Accept: application/json)
 - [OpenAPI](${env.ORIGIN}/openapi.json): machine-readable API and x402 payment metadata
+- [MCP](${env.ORIGIN}/mcp): unauthenticated Streamable HTTP; tools: get_offer, upload_poster, order_poster, get_order_status
 - [Source](${REPO}): README and code
 `;
 }
@@ -278,6 +279,7 @@ export function openApi(env: Env) {
     "3. On HTTP 402, sign the PAYMENT-REQUIRED challenge and retry with PAYMENT-SIGNATURE.",
     `Raise the client payment cap to ${env.PRICE_USDC} USD. Include promo_code only if you were given one.`,
     `Alternatively, use POST /print/payid for ${env.PRICE_AUD} AUD by PayID${card ? `, or POST /print/checkout for ${env.STRIPE_PRICE} ${env.STRIPE_CURRENCY.toUpperCase()} by card` : ""}.`,
+    `MCP endpoint: ${env.ORIGIN}/mcp (unauthenticated Streamable HTTP; tools: get_offer, upload_poster, order_poster, get_order_status).`,
     `Full instructions: ${env.ORIGIN}/bot.txt`,
   ].join(" ");
 
@@ -373,6 +375,7 @@ Product: ${PAPER}, A0 by default. Pickup: ${env.PICKUP}.
 Price: ${env.PRICE_USDC} USDC per poster (x402)${card ? `, ${env.PRICE_AUD} AUD by PayID, or ${env.STRIPE_PRICE} ${env.STRIPE_CURRENCY.toUpperCase()} by card` : ` or ${env.PRICE_AUD} AUD by PayID`}.
 Fulfilment is manual: posters are printed in Sydney on business days.
 Machine-readable offer: GET ${base}; OpenAPI: GET ${env.ORIGIN}/openapi.json
+MCP: ${env.ORIGIN}/mcp (unauthenticated Streamable HTTP; tools: get_offer, upload_poster, order_poster, get_order_status).
 Source and docs: ${REPO}
 
 ## Boards

@@ -15,6 +15,7 @@ import type { Order } from "./orders";
 import { newPassphrase, normalizePassphrase } from "./passphrase";
 import { cardOn, createCheckout, verifyStripe } from "./stripe";
 import { checkPoster, InputError, normalizePromoCode, parseOrder, startsWithPdf, uploadKey, type OrderInput } from "./validate";
+import { handleMcpRequest } from "./mcp";
 
 export { Orders } from "./orders";
 
@@ -101,8 +102,6 @@ app.onError((err, c) => {
   return fail(c, 500, "internal_error", "internal error");
 });
 
-app.notFound((c) => fail(c, 404, "not_found", "not found"));
-
 app.get("/print/static/*", (c) => c.env.ASSETS.fetch(c.req.raw));
 
 app.use("*", async (c, next) => {
@@ -111,6 +110,42 @@ app.use("*", async (c, next) => {
   if (!success) return fail(c, 429, "rate_limited", "too many requests, slow down");
   await next();
 });
+
+const mcpCors: MiddlewareHandler = async (c, next) => {
+  const setHeaders = () => {
+    c.header("Access-Control-Allow-Origin", "*");
+    c.header("Access-Control-Allow-Methods", "GET,POST,DELETE,OPTIONS");
+    c.header(
+      "Access-Control-Allow-Headers",
+      "content-type, accept, authorization, mcp-protocol-version, mcp-session-id, last-event-id",
+    );
+    c.header("Access-Control-Expose-Headers", "mcp-session-id");
+  };
+  if (c.req.method === "OPTIONS") {
+    setHeaders();
+    return c.body(null, 204);
+  }
+  await next();
+  setHeaders();
+};
+
+const mcpBodyLimit: MiddlewareHandler = bodyLimit({
+  maxSize: 30 * 1024 * 1024,
+  onError: (c) => c.json({ error: "body_too_large", message: "MCP request body exceeds 30 MiB" }, 413),
+});
+
+const serveMcp: MiddlewareHandler<{ Bindings: Env; Variables: Vars }> = (c) => {
+  const proxy = async (path: string, init: RequestInit) => {
+    const headers = new Headers(init.headers);
+    const ip = c.req.header("cf-connecting-ip");
+    if (ip) headers.set("cf-connecting-ip", ip);
+    return app.fetch(new Request(`${c.env.ORIGIN}${path}`, { ...init, headers }), c.env, c.executionCtx);
+  };
+  return handleMcpRequest(c.req.raw, c.env, proxy);
+};
+
+app.all("/mcp", mcpCors, mcpBodyLimit, serveMcp);
+app.all("/print/mcp", mcpCors, mcpBodyLimit, serveMcp);
 
 app.get("/", (c) => c.redirect(`${c.env.ORIGIN}/print`, 302));
 app.get("/robots.txt", (c) => c.text(robotsTxt(c.env)));
@@ -633,5 +668,7 @@ app.get("/print/:id", async (c) => {
   if (!order) return fail(c, 404, "not_found", "order not found");
   return c.json(publicOrder(order));
 });
+
+app.notFound((c) => fail(c, 404, "not_found", "not found"));
 
 export default app;

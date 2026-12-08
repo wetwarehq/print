@@ -1,6 +1,7 @@
 import { createExecutionContext, waitOnExecutionContext } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { x402Client, x402HTTPClient } from "@x402/core/client";
+import { encodePaymentSignatureHeader } from "@x402/core/http";
 import { ExactEvmScheme } from "@x402/evm/exact/client";
 import { validateDiscoveryExtension } from "@x402/extensions/bazaar";
 import { privateKeyToAccount } from "viem/accounts";
@@ -149,6 +150,36 @@ async function signedPaymentHeaders(quote: Response) {
   );
   const required = client.getPaymentRequiredResponse((n) => quote.headers.get(n), await quote.clone().json());
   return client.encodePaymentSignatureHeader(await client.createPaymentPayload(required));
+}
+
+async function paymentPayload(quote: Response) {
+  const client = new x402HTTPClient(
+    new x402Client()
+      .register("eip155:8453", new ExactEvmScheme(account))
+      .setSpendControls({ maxAmountPerPayment: "$50" }),
+  );
+  const required = client.getPaymentRequiredResponse((n) => quote.headers.get(n), await quote.clone().json());
+  return client.createPaymentPayload(required);
+}
+
+async function mcpRequest(method: string, params: Record<string, unknown> = {}) {
+  return call("/mcp", {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Accept: "application/json, text/event-stream",
+    },
+    body: JSON.stringify({ jsonrpc: "2.0", id: crypto.randomUUID(), method, params }),
+  });
+}
+
+async function mcpTool(name: string, args: Record<string, unknown> = {}, meta?: Record<string, unknown>) {
+  const response = await mcpRequest("tools/call", {
+    name,
+    arguments: args,
+    ...(meta ? { _meta: meta } : {}),
+  });
+  return { response, body: (await response.json()) as any };
 }
 
 async function payAndOrder(body: unknown) {
@@ -966,5 +997,117 @@ describe("card order (Stripe Checkout)", () => {
     const res = await call("/print/checkout", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(order({ track: "workshop", size: "A0" })) });
     expect(res.status).toBe(422);
     expect(stripe).toHaveLength(0);
+  });
+});
+
+describe("MCP", () => {
+  it("initializes and lists the four proxy tools", async () => {
+    const initialize = await mcpRequest("initialize", {
+      protocolVersion: "2025-03-26",
+      capabilities: {},
+      clientInfo: { name: "print-tests", version: "1.0.0" },
+    });
+    expect(initialize.status).toBe(200);
+    expect(((await initialize.json()) as any).result.serverInfo.name).toBe("wetware-print");
+
+    const listed = await mcpRequest("tools/list");
+    expect(listed.status).toBe(200);
+    expect(((await listed.json()) as any).result.tools.map((tool: any) => tool.name)).toEqual([
+      "get_offer",
+      "upload_poster",
+      "order_poster",
+      "get_order_status",
+    ]);
+  });
+
+  it("returns the offer as structured content", async () => {
+    const { response, body } = await mcpTool("get_offer");
+    expect(response.status).toBe(200);
+    expect(body.result.structuredContent.price.x402).toEqual({ amount: "50", currency: "USDC" });
+    expect(body.result.content[0].text).toContain('"USDC"');
+  });
+
+  it("uploads PDFs and reports route validation errors", async () => {
+    const pdf = tinyPdf();
+    const encodedPdf = btoa(Array.from(pdf, (byte) => String.fromCharCode(byte)).join(""));
+    const uploaded = await mcpTool("upload_poster", { pdf_base64: encodedPdf });
+    expect(uploaded.response.status).toBe(200);
+    expect(uploaded.body.result.structuredContent.upload).toMatch(/^[a-z2-7]{16}$/);
+    expect(uploaded.body.result.structuredContent.bytes).toBe(pdf.byteLength);
+
+    const invalid = await mcpTool("upload_poster", { pdf_base64: btoa("not a PDF") });
+    expect(invalid.body.result.isError).toBe(true);
+    expect(invalid.body.result.structuredContent.error).toBe("not_a_pdf");
+  });
+
+  it("returns x402 requirements for unpaid orders and validation errors for missing fields", async () => {
+    const unpaid = await mcpTool("order_poster", order());
+    expect(unpaid.body.result.isError).toBe(true);
+    expect(unpaid.body.result.structuredContent.accepts).toHaveLength(2);
+    expect(unpaid.body.result.structuredContent.accepts.map((item: any) => item.amount)).toEqual([
+      "50000000",
+      "50000000",
+    ]);
+    expect(unpaid.body.result.content[0].text).toContain("_meta[\"x402/payment\"]");
+
+    const missingName = await mcpTool("order_poster", { contact: "ada@example.com", pdf: PDF_URL });
+    expect(missingName.body.result.isError).toBe(true);
+    expect(missingName.body.result.structuredContent).toEqual({
+      error: "missing_field",
+      message: "name is required",
+    });
+    expect(missingName.body.result.structuredContent).not.toHaveProperty("accepts");
+    expect(facilitator.verify).toHaveLength(0);
+  });
+
+  it("settles x402 orders from metadata and payment_signature", async () => {
+    settlementTx = `0x${crypto.randomUUID().replaceAll("-", "")}`;
+    const args = order();
+    const metadataQuote = await post("/print", args);
+    const metadataPayment = await paymentPayload(metadataQuote);
+    const metadataOrder = await mcpTool("order_poster", args, { "x402/payment": metadataPayment });
+    expect(metadataOrder.body.result.isError).not.toBe(true);
+    expect(metadataOrder.body.result.structuredContent.status).toBe("paid");
+    expect(metadataOrder.body.result._meta["x402/payment-response"]).toBeTruthy();
+    expect(emails).toHaveLength(1);
+
+    const signatureQuote = await post("/print", order({ name: "Grace Hopper", contact: "grace@example.com" }));
+    const signaturePayment = await paymentPayload(signatureQuote);
+    const signed = await mcpTool("order_poster", {
+      ...order({ name: "Grace Hopper", contact: "grace@example.com" }),
+      payment_signature: encodePaymentSignatureHeader(signaturePayment),
+    });
+    expect(signed.body.result.isError).not.toBe(true);
+    expect(signed.body.result.structuredContent.status).toBe("paid");
+    expect(signed.body.result._meta["x402/payment-response"]).toBeTruthy();
+
+    const status = await mcpTool("get_order_status", { id: metadataOrder.body.result.structuredContent.id });
+    expect(status.body.result.structuredContent.status).toBe("paid");
+    expect(status.body.result.structuredContent).not.toHaveProperty("name");
+    expect(status.body.result.structuredContent).not.toHaveProperty("contact");
+    expect(status.body.result.structuredContent).not.toHaveProperty("passphrase");
+  });
+
+  it("returns PayID and card checkout details", async () => {
+    const payid = await mcpTool("order_poster", { ...order(), payment: "payid" });
+    expect(payid.body.result.structuredContent.status).toBe("awaiting_payment");
+    expect(payid.body.result.structuredContent.payid).toMatchObject({
+      amount: "75",
+      payid: "+61466686452",
+    });
+
+    const card = await mcpTool("order_poster", { ...order(), payment: "card" });
+    expect(card.body.result.structuredContent.checkout_url).toBe("https://checkout.stripe.com/c/pay/cs_test_1");
+  });
+
+  it("sets the required CORS headers on OPTIONS", async () => {
+    const response = await call("/mcp", { method: "OPTIONS" });
+    expect(response.status).toBe(204);
+    expect(response.headers.get("access-control-allow-origin")).toBe("*");
+    expect(response.headers.get("access-control-allow-methods")).toBe("GET,POST,DELETE,OPTIONS");
+    expect(response.headers.get("access-control-allow-headers")).toBe(
+      "content-type, accept, authorization, mcp-protocol-version, mcp-session-id, last-event-id",
+    );
+    expect(response.headers.get("access-control-expose-headers")).toBe("mcp-session-id");
   });
 });

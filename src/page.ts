@@ -110,6 +110,7 @@ p:last-child{clear:both;border-top:1px solid #a2a9b1;padding-top:.5rem;font-size
 <h1>print <img src="/print/static/butterfly.svg" alt="🦋" width="32" height="32"></h1>
 <p><b>print</b> prints conference posters for <a href="https://neurips-sydney-2026.netlify.app/">NeurIPS 2026 Sydney</a>. You or your agent send a PDF and pay over HTTP. The poster is printed within 2 hours and collected at ICC Sydney. Still open after the official NeurIPS print deadline (16 November).</p>
 <p><button id="copy" type="button">Copy instructions for agent</button></p>
+<p>MCP: <a href="${env.ORIGIN}/mcp">unauthenticated Streamable HTTP</a> · tools: get_offer, upload_poster, order_poster, get_order_status.</p>
 <script>
 const bot=${bot};
 document.getElementById("copy").onclick=async function(){
