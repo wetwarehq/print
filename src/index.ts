@@ -8,7 +8,7 @@ import { paymentMiddleware, x402ResourceServer } from "@x402/hono";
 import { MAX_JSON_BYTES, MAX_UPLOAD_BYTES, PAPER, STATUSES, TRANSITIONS, type Status } from "./config";
 import { botTxt, llmsTxt, openApi, offer, robotsTxt, sitemapXml } from "./docs";
 import { orderBazaarExtension } from "./discovery";
-import { docsPage, wantsHtml } from "./page";
+import { docsPage, mcpPage, wantsHtml } from "./page";
 import { emailOperator, postDiscord, posterFile } from "./alert";
 import { sendOrderEmail, type EmailEvent } from "./email";
 import type { Order } from "./orders";
@@ -134,7 +134,11 @@ const mcpBodyLimit: MiddlewareHandler = bodyLimit({
   onError: (c) => c.json({ error: "body_too_large", message: "MCP request body exceeds 30 MiB" }, 413),
 });
 
-const serveMcp: MiddlewareHandler<{ Bindings: Env; Variables: Vars }> = (c) => {
+const serveMcp: MiddlewareHandler<{ Bindings: Env; Variables: Vars }> = async (c) => {
+  if (c.req.method === "GET" && wantsHtml(c.req.header("accept")) && !/text\/event-stream/i.test(c.req.header("accept") ?? "")) {
+    c.header("Vary", "Accept");
+    return c.html(mcpPage(c.env));
+  }
   const proxy = async (path: string, init: RequestInit) => {
     const headers = new Headers(init.headers);
     const ip = c.req.header("cf-connecting-ip");

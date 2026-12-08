@@ -22,7 +22,7 @@ Sitemap: ${env.ORIGIN}/sitemap.xml
 }
 
 export function sitemapXml(env: Env): string {
-  const urls = [`${env.ORIGIN}/print`, `${env.ORIGIN}/bot.txt`, `${env.ORIGIN}/llms.txt`, `${env.ORIGIN}/openapi.json`];
+  const urls = [`${env.ORIGIN}/print`, `${env.ORIGIN}/bot.txt`, `${env.ORIGIN}/llms.txt`, `${env.ORIGIN}/openapi.json`, `${env.ORIGIN}/mcp`];
   return `<?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
 ${urls.map((url) => `  <url><loc>${url}</loc></url>`).join("\n")}

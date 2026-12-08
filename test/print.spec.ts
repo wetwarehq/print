@@ -1009,6 +1009,22 @@ describe("card order (Stripe Checkout)", () => {
 });
 
 describe("MCP", () => {
+  it("serves a docs page to browsers and keeps MCP for clients", async () => {
+    for (const path of ["/mcp", "/print/mcp"]) {
+      const html = await call(path, { headers: { Accept: "text/html,application/xhtml+xml,*/*;q=0.8" } });
+      expect(html.status).toBe(200);
+      expect(html.headers.get("content-type")).toMatch(/text\/html/);
+      const body = await html.text();
+      expect(body).toContain(`${ORIGIN}/mcp`);
+      expect(body).toContain(">Copy</button>");
+      expect(body).toContain("claude mcp add --transport http wetware-print");
+      for (const tool of ["get_offer", "upload_poster", "order_poster", "get_order_status"]) expect(body).toContain(tool);
+    }
+    const listed = await mcpRequest("tools/list");
+    expect(listed.headers.get("content-type")).toMatch(/application\/json/);
+    expect(await call("/sitemap.xml").then((r) => r.text())).toContain(`<loc>${ORIGIN}/mcp</loc>`);
+  });
+
   it("initializes and lists the four proxy tools", async () => {
     const initialize = await mcpRequest("initialize", {
       protocolVersion: "2025-03-26",

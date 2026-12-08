@@ -7,6 +7,21 @@ export const wantsHtml = (accept: string | undefined) =>
 
 const X_URL = "https://x.com/wetwarehq";
 
+const STYLE = `body{max-width:60rem;margin:0 auto;padding:1rem max(1rem,env(safe-area-inset-right)) 3rem max(1rem,env(safe-area-inset-left));-webkit-text-size-adjust:100%;color:#202122;font:16px/1.6 Georgia,"Linux Libertine","Times New Roman",serif}
+a{color:#36c;text-decoration:none}
+h1,h2{font-weight:400;border-bottom:1px solid #a2a9b1;line-height:1.3;margin:1.2em 0 .4em}
+h1{font-size:2rem;margin-top:.3em}h2{font-size:1.45rem}
+table{float:right;width:20rem;margin:0 0 1rem 1.5rem;border:1px solid #a2a9b1;background:#f8f9fa;font-size:.875rem;line-height:1.45;border-spacing:0;padding:.3rem}
+td{vertical-align:top;padding:.2rem .4rem}td:first-child{font-weight:700;white-space:nowrap}
+button,input,select{font:inherit;max-width:100%;font-size:.95rem;padding:.45rem .9rem;border:1px solid #a2a9b1;border-radius:2px;background:#f8f9fa;color:#202122;cursor:pointer}
+img{width:100%;height:auto;display:block}
+h1 img{display:inline;width:.9em;height:.9em;vertical-align:-.05em}
+pre{font:.8rem/1.5 Menlo,Consolas,monospace;background:#f8f9fa;border:1px solid #eaecf0;padding:.6rem .8rem;white-space:pre-wrap;overflow-wrap:anywhere}
+ol{padding-left:1.4rem}li{margin:.4rem 0}
+p:last-child{clear:both;border-top:1px solid #a2a9b1;padding-top:.5rem;font-size:.8rem;color:#54595d}
+@media (max-width:720px){body{font-size:17px}h1{font-size:1.75rem}table{float:none;width:100%;margin:0 0 1rem}td{padding:.35rem .4rem}img{max-width:14rem;margin:0 auto}td a{display:inline-block;padding:.15rem 0}}
+`;
+
 const esc = (s: string) =>
   s.replace(/[&<>"']/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[ch]!);
 
@@ -91,20 +106,7 @@ export function docsPage(env: Env): string {
 <meta property="og:image" content="${base}/static/hero.jpg">
 <script type="application/ld+json">${jsonLd}</script>
 <style>
-body{max-width:60rem;margin:0 auto;padding:1rem max(1rem,env(safe-area-inset-right)) 3rem max(1rem,env(safe-area-inset-left));-webkit-text-size-adjust:100%;color:#202122;font:16px/1.6 Georgia,"Linux Libertine","Times New Roman",serif}
-a{color:#36c;text-decoration:none}
-h1,h2{font-weight:400;border-bottom:1px solid #a2a9b1;line-height:1.3;margin:1.2em 0 .4em}
-h1{font-size:2rem;margin-top:.3em}h2{font-size:1.45rem}
-table{float:right;width:20rem;margin:0 0 1rem 1.5rem;border:1px solid #a2a9b1;background:#f8f9fa;font-size:.875rem;line-height:1.45;border-spacing:0;padding:.3rem}
-td{vertical-align:top;padding:.2rem .4rem}td:first-child{font-weight:700;white-space:nowrap}
-button,input,select{font:inherit;max-width:100%;font-size:.95rem;padding:.45rem .9rem;border:1px solid #a2a9b1;border-radius:2px;background:#f8f9fa;color:#202122;cursor:pointer}
-img{width:100%;height:auto;display:block}
-h1 img{display:inline;width:.9em;height:.9em;vertical-align:-.05em}
-pre{font:.8rem/1.5 Menlo,Consolas,monospace;background:#f8f9fa;border:1px solid #eaecf0;padding:.6rem .8rem;white-space:pre-wrap;overflow-wrap:anywhere}
-ol{padding-left:1.4rem}li{margin:.4rem 0}
-p:last-child{clear:both;border-top:1px solid #a2a9b1;padding-top:.5rem;font-size:.8rem;color:#54595d}
-@media (max-width:720px){body{font-size:17px}h1{font-size:1.75rem}table{float:none;width:100%;margin:0 0 1rem}td{padding:.35rem .4rem}img{max-width:14rem;margin:0 auto}td a{display:inline-block;padding:.15rem 0}}
-</style>
+${STYLE}</style>
 </head>
 <body>
 <h1>print <img src="/print/static/butterfly.svg" alt="🦋" width="32" height="32"></h1>
@@ -180,4 +182,54 @@ f.onsubmit=async function(e){
 })();
 </script>
 `;
+}
+
+export function mcpPage(env: Env): string {
+  const url = `${env.ORIGIN}/mcp`;
+  const title = "print MCP – NeurIPS 2026 Sydney poster printing | print 🦋";
+  const description = "Remote MCP server for ordering NeurIPS 2026 Sydney posters. Streamable HTTP, no login. Pickup at ICC Sydney.";
+  const json = JSON.stringify({ mcpServers: { "wetware-print": { url } } }, null, 2);
+  const copy = (text: string) => `<div class="code"><pre>${esc(text)}</pre><button class="copy" type="button">Copy</button></div>`;
+  return `<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<link rel="icon" href="/print/static/icon.png" type="image/png">
+<title>${title}</title>
+<meta name="description" content="${esc(description)}">
+<link rel="canonical" href="${esc(url)}">
+<style>
+${STYLE}.code{position:relative}.code pre{padding-right:4.5rem}.copy{position:absolute;top:.35rem;right:.35rem;font-size:.8rem;padding:.2rem .6rem}
+code{font:.85em Menlo,Consolas,monospace}
+</style>
+</head>
+<body>
+<h1>print MCP <img src="/print/static/butterfly.svg" alt="🦋" width="32" height="32"></h1>
+<p>Let your agent order a <a href="${env.ORIGIN}/print">NeurIPS 2026 Sydney poster</a>. Streamable HTTP, no login.</p>
+${copy(url)}
+<h2>Connect</h2>
+<ul>
+<li><b>ChatGPT</b>: Settings → Apps &amp; Connectors → Advanced settings → Developer mode, then Create and paste the URL.</li>
+<li><b>Claude</b>: Settings → Connectors → Add custom connector, then paste the URL.</li>
+<li><b>Claude Code</b>:${copy(`claude mcp add --transport http wetware-print ${url}`)}</li>
+<li><b>Cursor and others</b> (mcp.json):${copy(json)}</li>
+</ul>
+<h2>Tools</h2>
+<ul>
+<li><code>get_offer</code>: sizes, prices and pickup.</li>
+<li><code>upload_poster</code>: upload a PDF.</li>
+<li><code>order_poster</code>: order and pay by x402, card or PayID.</li>
+<li><code>get_order_status</code>: check when it's ready.</li>
+</ul>
+<script>
+document.querySelectorAll(".copy").forEach(function(b){b.onclick=async function(){
+  const text=b.previousElementSibling.textContent;
+  try{await navigator.clipboard.writeText(text)}catch(e){const t=document.createElement("textarea");t.value=text;document.body.append(t);t.select();document.execCommand("copy");t.remove()}
+  b.textContent="Copied";setTimeout(function(){b.textContent="Copy"},2000);
+}});
+</script>
+<p>Run by ${esc(env.OPERATOR)}, Sydney · <a href="${env.ORIGIN}/bot.txt">bot.txt</a> · <a href="${REPO}">GitHub</a> · <a href="${X_URL}">@wetwarehq</a></p>
+</body>
+</html>`;
 }
