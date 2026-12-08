@@ -148,6 +148,9 @@ app.all("/mcp", mcpCors, mcpBodyLimit, serveMcp);
 app.all("/print/mcp", mcpCors, mcpBodyLimit, serveMcp);
 
 app.get("/", (c) => c.redirect(`${c.env.ORIGIN}/print`, 302));
+app.get("/.well-known/mcp-registry-auth", (c) =>
+  c.text("v=MCPv1; k=ed25519; p=aeT1Wic5rImgom0mVzMeNRCd07yTMMaW24zT69O30hY="),
+);
 app.get("/robots.txt", (c) => c.text(robotsTxt(c.env)));
 app.get("/sitemap.xml", (c) =>
   c.body(sitemapXml(c.env), 200, { "Content-Type": "application/xml; charset=utf-8" }),

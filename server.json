@@ -1,0 +1,10 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "xyz.getwetware/print",
+  "title": "Wetware Print",
+  "description": "NeurIPS 2026 posters printed in Sydney, pickup at ICC. Pay with x402 USDC, card or PayID.",
+  "version": "1.0.0",
+  "websiteUrl": "https://getwetware.xyz/print",
+  "repository": { "url": "https://github.com/wetwarehq/print", "source": "github" },
+  "remotes": [{ "type": "streamable-http", "url": "https://getwetware.xyz/mcp" }]
+}

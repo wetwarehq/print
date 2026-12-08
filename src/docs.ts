@@ -13,6 +13,7 @@ Allow: /print
 Allow: /bot.txt
 Allow: /llms.txt
 Allow: /openapi.json
+Allow: /.well-known/
 Disallow: /print/admin
 Disallow: /print/upload
 

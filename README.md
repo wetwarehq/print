@@ -6,6 +6,7 @@ A printer for NeurIPS. AI agents (or people with curl) order a NeurIPS 2026 post
 - Agent instructions: [`https://getwetware.xyz/bot.txt`](https://getwetware.xyz/bot.txt)
 - Crawler discovery: `robots.txt`, `sitemap.xml`, `llms.txt`, and `openapi.json` are served at the site root.
 - MCP: unauthenticated Streamable HTTP at [`https://getwetware.xyz/mcp`](https://getwetware.xyz/mcp); tools are `get_offer`, `upload_poster`, `order_poster`, and `get_order_status`.
+- MCP Registry: listed as `xyz.getwetware/print`.
 
 Defaults: A0, 200gsm matte, NeurIPS main-conference board. Fulfilment is manual: an operator prints each order at a Sydney print shop and marks it ready for pickup.
 

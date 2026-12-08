@@ -227,9 +227,17 @@ describe("crawler discovery", () => {
     expect(robotText).toContain("Allow: /bot.txt");
     expect(robotText).toContain("Allow: /llms.txt");
     expect(robotText).toContain("Allow: /openapi.json");
+    expect(robotText).toContain("Allow: /.well-known/");
     expect(robotText).toContain("Disallow: /print/admin");
     expect(robotText).toContain("Disallow: /print/upload");
     expect(robotText).toContain(`Sitemap: ${ORIGIN}/sitemap.xml`);
+
+    const registryAuth = await call("/.well-known/mcp-registry-auth");
+    expect(registryAuth.status).toBe(200);
+    expect(registryAuth.headers.get("content-type")).toMatch(/^text\/plain/);
+    expect(await registryAuth.text()).toBe(
+      "v=MCPv1; k=ed25519; p=aeT1Wic5rImgom0mVzMeNRCd07yTMMaW24zT69O30hY=",
+    );
 
     const sitemap = await call("/sitemap.xml");
     expect(sitemap.status).toBe(200);
