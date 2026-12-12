@@ -228,9 +228,13 @@ describe("crawler discovery", () => {
     expect(robotText).toContain("Allow: /llms.txt");
     expect(robotText).toContain("Allow: /openapi.json");
     expect(robotText).toContain("Allow: /.well-known/");
+    expect(robotText).toContain("Content-Signal: search=yes, ai-input=yes");
+    expect(robotText).toContain("Allow: /syd");
+    expect(robotText).toContain("Allow: /signals");
     expect(robotText).toContain("Disallow: /print/admin");
     expect(robotText).toContain("Disallow: /print/upload");
     expect(robotText).toContain(`Sitemap: ${ORIGIN}/sitemap.xml`);
+    expect(robotText).toContain(`Sitemap: ${ORIGIN}/syd/sitemap.xml`);
 
     const registryAuth = await call("/.well-known/mcp-registry-auth");
     expect(registryAuth.status).toBe(200);
@@ -248,6 +252,10 @@ describe("crawler discovery", () => {
     expect(xml).toContain(`<loc>${ORIGIN}/bot.txt</loc>`);
     expect(xml).toContain(`<loc>${ORIGIN}/llms.txt</loc>`);
     expect(xml).toContain(`<loc>${ORIGIN}/openapi.json</loc>`);
+    expect(xml).toContain(`<loc>${ORIGIN}/signals</loc>`);
+    expect(xml).toContain(`<loc>${ORIGIN}/signals/syd</loc>`);
+    expect(xml).toContain(`<loc>${ORIGIN}/syd</loc>`);
+    expect(xml).toContain(`<loc>${ORIGIN}/syd/mcp</loc>`);
     expect(xml).not.toContain("lastmod");
 
     const llms = await call("/llms.txt");
@@ -259,6 +267,8 @@ describe("crawler discovery", () => {
     expect(llmsText).toContain(`[bot.txt](${ORIGIN}/bot.txt)`);
     expect(llmsText).toContain(`[Offer JSON](${ORIGIN}/print)`);
     expect(llmsText).toContain(`[OpenAPI](${ORIGIN}/openapi.json)`);
+    expect(llmsText).toContain(`[Wetware Central Signals](${ORIGIN}/signals)`);
+    expect(llmsText).toContain(`[Sydney City-as-MCP](${ORIGIN}/syd/mcp)`);
     expect(llmsTxt({ ...env, CARD: "off" } as unknown as Env)).not.toContain("by card");
     expect(robotsTxt(env)).toContain(`Sitemap: ${ORIGIN}/sitemap.xml`);
     expect(sitemapXml(env)).toContain(`<loc>${ORIGIN}/llms.txt</loc>`);

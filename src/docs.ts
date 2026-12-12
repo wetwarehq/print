@@ -9,7 +9,10 @@ import {
 
 export function robotsTxt(env: Env): string {
   return `User-agent: *
+Content-Signal: search=yes, ai-input=yes
 Allow: /print
+Allow: /syd
+Allow: /signals
 Allow: /bot.txt
 Allow: /llms.txt
 Allow: /openapi.json
@@ -18,11 +21,27 @@ Disallow: /print/admin
 Disallow: /print/upload
 
 Sitemap: ${env.ORIGIN}/sitemap.xml
+Sitemap: ${env.ORIGIN}/syd/sitemap.xml
 `;
 }
 
 export function sitemapXml(env: Env): string {
-  const urls = [`${env.ORIGIN}/print`, `${env.ORIGIN}/bot.txt`, `${env.ORIGIN}/llms.txt`, `${env.ORIGIN}/openapi.json`, `${env.ORIGIN}/mcp`];
+  const urls = [
+    `${env.ORIGIN}/print`,
+    `${env.ORIGIN}/bot.txt`,
+    `${env.ORIGIN}/llms.txt`,
+    `${env.ORIGIN}/openapi.json`,
+    `${env.ORIGIN}/mcp`,
+    `${env.ORIGIN}/signals`,
+    `${env.ORIGIN}/signals/syd`,
+    `${env.ORIGIN}/syd`,
+    `${env.ORIGIN}/syd/llms.txt`,
+    `${env.ORIGIN}/syd/liveness.json`,
+    `${env.ORIGIN}/syd/traffic.json`,
+    `${env.ORIGIN}/syd/places.json`,
+    `${env.ORIGIN}/syd/openapi.json`,
+    `${env.ORIGIN}/syd/mcp`,
+  ];
   return `<?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
 ${urls.map((url) => `  <url><loc>${url}</loc></url>`).join("\n")}
@@ -42,6 +61,11 @@ export function llmsTxt(env: Env): string {
 - [OpenAPI](${env.ORIGIN}/openapi.json): machine-readable API and x402 payment metadata
 - [MCP](${env.ORIGIN}/mcp): unauthenticated Streamable HTTP; tools: get_offer, upload_poster, order_poster, get_order_status
 - [Source](${REPO}): README and code
+
+## Sibling Wetware Surfaces (getwetware.xyz)
+- [Wetware Central Signals](${env.ORIGIN}/signals): live physical busyness (Sydney hours + TfNSW traffic/events + Open-Meteo weather) and orthogonal 60-min agentic HTTP/MCP search demand (\`/signals/syd\`)
+- [Sydney City Guide](${env.ORIGIN}/syd): 80 curated Sydney places for agents (Markdown default, JSON, Wikipedia HTML; [llms.txt](${env.ORIGIN}/syd/llms.txt), [sitemap.xml](${env.ORIGIN}/syd/sitemap.xml))
+- [Sydney City-as-MCP](${env.ORIGIN}/syd/mcp): unauthenticated Streamable HTTP MCP; 8 tools (\`list_places\`, \`live_pulse\`, \`report_liveness\`, \`search_places\`, \`get_place\`, \`nearby_places\`, \`list_categories\`, \`recommend_itinerary\`) and resources (\`wetware://signals/syd\`, \`city://syd/*\`)
 `;
 }
 
