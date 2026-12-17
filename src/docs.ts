@@ -342,6 +342,84 @@ export function openApi(env: Env) {
     };
   }
 
+  paths["/checks"] = {
+    get: {
+      operationId: "get_verifier_offer",
+      summary: "Get the deterministic CPU verifier offer, pricing, and examples",
+      security: [],
+      responses: {
+        "200": {
+          description: "Machine-readable verifier offer (JSON or text/markdown).",
+          content: { "application/json": { schema: { type: "object" } } },
+        },
+      },
+    },
+    post: {
+      operationId: "submit_verifier_check",
+      summary: "Submit a deterministic CPU verification check (gate_action, verify_artifact, confirm_binding) with x402",
+      "x-payment-info": {
+        price: { mode: "dynamic", currency: "USD", min: "0.010000", max: "1.000000" },
+        protocols: [{ x402: {} }],
+      },
+      requestBody: {
+        required: true,
+        content: {
+          "application/json": {
+            schema: {
+              type: "object",
+              properties: {
+                mode: { type: "string", enum: ["gate_action", "verify_artifact", "confirm_binding"] },
+                request: { type: "object" },
+              },
+              required: ["mode", "request"],
+            },
+            example: {
+              mode: "gate_action",
+              request: {
+                requested: ["checkout:merchant"],
+                granted: ["checkout:merchant", "read:ledger"],
+                policy: ["checkout:merchant"],
+                bounds: [{ kind: "interval", name: "per_purchase_usd", value: "45", lo: "0", hi: "100" }],
+              },
+            },
+          },
+        },
+      },
+      responses: {
+        "202": {
+          description: "Payment settled or free hit accepted; deterministic verdict returned.",
+          content: { "application/json": { schema: { type: "object" } } },
+        },
+        "402": {
+          description: "Payment Required (x402 v2 Base/Solana USDC or Stripe Checkout).",
+          headers: {
+            "PAYMENT-REQUIRED": {
+              description: "Base64-encoded x402 v2 payment requirements with Bazaar discovery metadata.",
+              schema: { type: "string" },
+            },
+          },
+          content: { "application/json": { schema: { type: "object" } } },
+        },
+        "422": {
+          description: "Refused deterministically before payment (0 cents).",
+          content: { "application/json": { schema: { type: "object" } } },
+        },
+      },
+    },
+  };
+  paths["/checks/{id}"] = {
+    get: {
+      operationId: "get_verifier_check_result",
+      summary: "Retrieve a settled verification verdict by job_id",
+      security: [],
+      parameters: [{ name: "id", in: "path", required: true, schema: { type: "string" } }],
+      responses: {
+        "200": { description: "Stored deterministic verdict.", content: { "application/json": { schema: { type: "object" } } } },
+        "404": { description: "Job not found.", content: { "application/json": { schema: errorSchema } } },
+      },
+    },
+  };
+
   const guidance = [
     "1. Upload a PDF with PUT /print/upload.",
     "2. POST /print with JSON using the returned upload id or an HTTPS PDF URL.",
@@ -349,6 +427,7 @@ export function openApi(env: Env) {
     `Raise the client payment cap to ${env.PRICE_USDC} USD. Include promo_code only if you were given one.`,
     `Alternatively, use POST /print/payid for ${env.PRICE_AUD} AUD by PayID${card ? `, or POST /print/checkout for ${env.STRIPE_PRICE} ${env.STRIPE_CURRENCY.toUpperCase()} by card` : ""}.`,
     `MCP endpoint: ${env.ORIGIN}/mcp (unauthenticated Streamable HTTP; tools: get_offer, upload_poster, order_poster, get_order_status).`,
+    `Deterministic CPU verifier: POST ${env.ORIGIN}/checks (x402 USDC on Base/Solana from 0.01 USD; MCP at ${env.ORIGIN}/checks/mcp; OpenAPI at ${env.ORIGIN}/checks/openapi.json).`,
     `Full instructions: ${env.ORIGIN}/bot.txt`,
   ].join(" ");
 
