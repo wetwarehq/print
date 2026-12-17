@@ -229,6 +229,7 @@ describe("crawler discovery", () => {
     expect(robotText).toContain("Allow: /openapi.json");
     expect(robotText).toContain("Allow: /.well-known/");
     expect(robotText).toContain("Content-Signal: search=yes, ai-input=yes");
+    expect(robotText).toContain("Allow: /checks");
     expect(robotText).toContain("Allow: /syd");
     expect(robotText).toContain("Allow: /signals");
     expect(robotText).toContain("Disallow: /print/admin");
@@ -252,6 +253,9 @@ describe("crawler discovery", () => {
     expect(xml).toContain(`<loc>${ORIGIN}/bot.txt</loc>`);
     expect(xml).toContain(`<loc>${ORIGIN}/llms.txt</loc>`);
     expect(xml).toContain(`<loc>${ORIGIN}/openapi.json</loc>`);
+    expect(xml).toContain(`<loc>${ORIGIN}/checks</loc>`);
+    expect(xml).toContain(`<loc>${ORIGIN}/checks/openapi.json</loc>`);
+    expect(xml).toContain(`<loc>${ORIGIN}/checks/mcp</loc>`);
     expect(xml).toContain(`<loc>${ORIGIN}/signals</loc>`);
     expect(xml).toContain(`<loc>${ORIGIN}/signals/syd</loc>`);
     expect(xml).toContain(`<loc>${ORIGIN}/syd</loc>`);
@@ -267,11 +271,18 @@ describe("crawler discovery", () => {
     expect(llmsText).toContain(`[bot.txt](${ORIGIN}/bot.txt)`);
     expect(llmsText).toContain(`[Offer JSON](${ORIGIN}/print)`);
     expect(llmsText).toContain(`[OpenAPI](${ORIGIN}/openapi.json)`);
+    expect(llmsText).toContain(`[Wetware Verifier](${ORIGIN}/checks)`);
     expect(llmsText).toContain(`[Wetware Central Signals](${ORIGIN}/signals)`);
     expect(llmsText).toContain(`[Sydney City-as-MCP](${ORIGIN}/syd/mcp)`);
     expect(llmsTxt({ ...env, CARD: "off" } as unknown as Env)).not.toContain("by card");
     expect(robotsTxt(env)).toContain(`Sitemap: ${ORIGIN}/sitemap.xml`);
     expect(sitemapXml(env)).toContain(`<loc>${ORIGIN}/llms.txt</loc>`);
+
+    const x402Discovery = await call("/.well-known/x402");
+    expect(x402Discovery.status).toBe(200);
+    const x402Json = (await x402Discovery.json()) as any;
+    expect(x402Json.x402Version).toBe(2);
+    expect(x402Json.resources.map((r: any) => r.url)).toEqual([`${ORIGIN}/checks`, `${ORIGIN}/print`]);
   });
 
   it("serves OpenAPI 3.1 with x402 discovery and unprotected free operations", async () => {
