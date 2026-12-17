@@ -11,6 +11,7 @@ export function robotsTxt(env: Env): string {
   return `User-agent: *
 Content-Signal: search=yes, ai-input=yes
 Allow: /print
+Allow: /checks
 Allow: /syd
 Allow: /signals
 Allow: /bot.txt
@@ -32,6 +33,10 @@ export function sitemapXml(env: Env): string {
     `${env.ORIGIN}/llms.txt`,
     `${env.ORIGIN}/openapi.json`,
     `${env.ORIGIN}/mcp`,
+    `${env.ORIGIN}/checks`,
+    `${env.ORIGIN}/checks/bot.txt`,
+    `${env.ORIGIN}/checks/openapi.json`,
+    `${env.ORIGIN}/checks/mcp`,
     `${env.ORIGIN}/signals`,
     `${env.ORIGIN}/signals/syd`,
     `${env.ORIGIN}/syd`,
@@ -63,10 +68,49 @@ export function llmsTxt(env: Env): string {
 - [Source](${REPO}): README and code
 
 ## Sibling Wetware Surfaces (getwetware.xyz)
+- [Wetware Verifier](${env.ORIGIN}/checks): deterministic CPU verifier for autonomous agents (\`gate_action\`, \`verify_artifact\`, \`confirm_binding\`); 1c USD per unmatched delta node (50c first-buyer floor, cached hits free, refusals free); pay with x402 v2 USDC (Base or Solana via PayAI) or Stripe Checkout ([bot.txt](${env.ORIGIN}/checks/bot.txt), [OpenAPI](${env.ORIGIN}/checks/openapi.json), [MCP](${env.ORIGIN}/checks/mcp), [source](https://github.com/wetwareorg/verifier))
 - [Wetware Central Signals](${env.ORIGIN}/signals): live physical busyness (Sydney hours + TfNSW traffic/events + Open-Meteo weather) and orthogonal 60-min agentic HTTP/MCP search demand (\`/signals/syd\`)
 - [Sydney City Guide](${env.ORIGIN}/syd): 80 curated Sydney places for agents (Markdown default, JSON, Wikipedia HTML; [llms.txt](${env.ORIGIN}/syd/llms.txt), [sitemap.xml](${env.ORIGIN}/syd/sitemap.xml))
 - [Sydney City-as-MCP](${env.ORIGIN}/syd/mcp): unauthenticated Streamable HTTP MCP; 8 tools (\`list_places\`, \`live_pulse\`, \`report_liveness\`, \`search_places\`, \`get_place\`, \`nearby_places\`, \`list_categories\`, \`recommend_itinerary\`) and resources (\`wetware://signals/syd\`, \`city://syd/*\`)
 `;
+}
+
+export function wellKnownX402(env: Env) {
+  const networks = [
+    { network: env.EVM_NETWORK, asset: "USDC", payTo: env.PAY_TO_EVM },
+    { network: env.SVM_NETWORK, asset: "USDC", payTo: env.PAY_TO_SVM },
+  ];
+  return {
+    x402Version: 2,
+    provider: { name: env.OPERATOR, url: env.ORIGIN },
+    resources: [
+      {
+        url: `${env.ORIGIN}/checks`,
+        method: "POST",
+        type: "http",
+        description:
+          "Deterministic CPU verifier (gate_action, verify_artifact, confirm_binding). 1c per unmatched delta node (50c first-buyer floor; cached hits free).",
+        offer: `${env.ORIGIN}/checks`,
+        openapi: `${env.ORIGIN}/checks/openapi.json`,
+        mcp: `${env.ORIGIN}/checks/mcp`,
+        scheme: "exact",
+        facilitator: env.FACILITATOR_URL,
+        networks,
+      },
+      {
+        url: `${env.ORIGIN}/print`,
+        method: "POST",
+        type: "http",
+        description: `NeurIPS 2026 Sydney poster printing (${env.PRICE_USDC} USDC).`,
+        offer: `${env.ORIGIN}/print`,
+        openapi: `${env.ORIGIN}/openapi.json`,
+        mcp: `${env.ORIGIN}/mcp`,
+        scheme: "exact",
+        facilitator: env.FACILITATOR_URL,
+        networks,
+      },
+    ],
+  };
 }
 
 export function openApi(env: Env) {
@@ -483,5 +527,14 @@ When status is "ready", pickup_note says when and where to collect the poster at
 JSON body: {"error":"<code>","message":"..."}
 Codes: invalid_body, missing_field, invalid_field, invalid_promo, missing_poster, upload_not_found,
 pdf_unreachable, pdf_too_large, not_a_pdf, does_not_fit_board, rate_limited, not_found.
+
+## Sibling endpoint: wetware verifier
+
+Deterministic CPU verifier for autonomous agents (gate_action, verify_artifact, confirm_binding):
+  Offer JSON: GET ${env.ORIGIN}/checks
+  Instructions: GET ${env.ORIGIN}/checks/bot.txt
+  OpenAPI 3.1: GET ${env.ORIGIN}/checks/openapi.json
+  MCP: POST ${env.ORIGIN}/checks/mcp
+  x402 discovery: GET ${env.ORIGIN}/.well-known/x402
 `;
 }

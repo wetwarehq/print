@@ -6,7 +6,7 @@ import { bazaarResourceServerExtension } from "@x402/extensions/bazaar";
 import { ExactSvmScheme } from "@x402/svm/exact/server";
 import { paymentMiddleware, x402ResourceServer } from "@x402/hono";
 import { MAX_JSON_BYTES, MAX_UPLOAD_BYTES, PAPER, STATUSES, TRANSITIONS, type Status } from "./config";
-import { botTxt, llmsTxt, openApi, offer, robotsTxt, sitemapXml } from "./docs";
+import { botTxt, llmsTxt, openApi, offer, robotsTxt, sitemapXml, wellKnownX402 } from "./docs";
 import { orderBazaarExtension } from "./discovery";
 import { docsPage, mcpPage, wantsHtml } from "./page";
 import { emailOperator, postDiscord, posterFile } from "./alert";
@@ -155,6 +155,7 @@ app.get("/", (c) => c.redirect(`${c.env.ORIGIN}/print`, 302));
 app.get("/.well-known/mcp-registry-auth", (c) =>
   c.text("v=MCPv1; k=ed25519; p=aeT1Wic5rImgom0mVzMeNRCd07yTMMaW24zT69O30hY="),
 );
+app.get("/.well-known/x402", (c) => c.json(wellKnownX402(c.env)));
 app.get("/robots.txt", (c) => c.text(robotsTxt(c.env)));
 app.get("/sitemap.xml", (c) =>
   c.body(sitemapXml(c.env), 200, { "Content-Type": "application/xml; charset=utf-8" }),
