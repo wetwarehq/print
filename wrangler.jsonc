@@ -9,6 +9,7 @@
   "preview_urls": false,
   "routes": [
     { "pattern": "getwetware.xyz/", "zone_name": "getwetware.xyz" },
+    { "pattern": "getwetware.xyz/favicon.ico", "zone_name": "getwetware.xyz" },
     { "pattern": "getwetware.xyz/robots.txt", "zone_name": "getwetware.xyz" },
     { "pattern": "getwetware.xyz/sitemap.xml", "zone_name": "getwetware.xyz" },
     { "pattern": "getwetware.xyz/llms.txt", "zone_name": "getwetware.xyz" },
@@ -16,6 +17,7 @@
     { "pattern": "getwetware.xyz/mcp", "zone_name": "getwetware.xyz" },
     { "pattern": "getwetware.xyz/.well-known/mcp-registry-auth", "zone_name": "getwetware.xyz" },
     { "pattern": "getwetware.xyz/.well-known/x402", "zone_name": "getwetware.xyz" },
+    { "pattern": "getwetware.xyz/.well-known/*", "zone_name": "getwetware.xyz" },
     { "pattern": "getwetware.xyz/print*", "zone_name": "getwetware.xyz" },
     { "pattern": "getwetware.xyz/bot.txt", "zone_name": "getwetware.xyz" }
   ],

@@ -75,6 +75,122 @@ export function llmsTxt(env: Env): string {
 `;
 }
 
+export function wellKnownGlama() {
+  return {
+    $schema: "https://glama.ai/mcp/schemas/server.json",
+    maintainers: ["wetwarehq"],
+  };
+}
+
+export function wellKnownMcp(env: Env) {
+  return {
+    provider: { name: env.OPERATOR, url: env.ORIGIN },
+    servers: [
+      {
+        name: "wetware-verifier",
+        title: "Wetware Verifier",
+        url: `${env.ORIGIN}/checks/mcp`,
+        transport: "streamable-http",
+        auth: "none",
+        docs: `${env.ORIGIN}/checks/bot.txt`,
+        openapi: `${env.ORIGIN}/checks/openapi.json`,
+      },
+      {
+        name: "wetware-print",
+        title: "Wetware Print",
+        url: `${env.ORIGIN}/mcp`,
+        transport: "streamable-http",
+        auth: "none",
+        docs: `${env.ORIGIN}/bot.txt`,
+        openapi: `${env.ORIGIN}/openapi.json`,
+      },
+      {
+        name: "wetware-syd",
+        title: "Sydney City Guide",
+        url: `${env.ORIGIN}/syd/mcp`,
+        transport: "streamable-http",
+        auth: "none",
+        docs: `${env.ORIGIN}/syd/llms.txt`,
+        openapi: `${env.ORIGIN}/syd/openapi.json`,
+      },
+    ],
+  };
+}
+
+export function securityTxt(env: Env): string {
+  return `Contact: mailto:${env.OPERATOR_EMAIL}
+Canonical: ${env.ORIGIN}/.well-known/security.txt
+Preferred-Languages: en
+Expires: 2027-12-19T00:00:00Z
+`;
+}
+
+export function rootDirectory(env: Env) {
+  return {
+    name: env.OPERATOR,
+    origin: env.ORIGIN,
+    description: "Agent-native HTTP & MCP services hosted at getwetware.xyz.",
+    services: {
+      print: {
+        name: "Wetware Print",
+        description: `NeurIPS 2026 Sydney conference poster printing (${env.PRICE_USDC} USDC x402, card, or ${env.PRICE_AUD} AUD PayID).`,
+        url: `${env.ORIGIN}/print`,
+        mcp: `${env.ORIGIN}/mcp`,
+        openapi: `${env.ORIGIN}/openapi.json`,
+        docs: `${env.ORIGIN}/bot.txt`,
+      },
+      checks: {
+        name: "Wetware Verifier",
+        description: "Deterministic CPU verifier for autonomous agents (gate_action, verify_artifact, confirm_binding).",
+        url: `${env.ORIGIN}/checks`,
+        mcp: `${env.ORIGIN}/checks/mcp`,
+        openapi: `${env.ORIGIN}/checks/openapi.json`,
+        docs: `${env.ORIGIN}/checks/bot.txt`,
+      },
+      syd: {
+        name: "Sydney City Guide",
+        description: "80 curated Sydney places for agents and humans (Markdown default, JSON, HTML, 3D worlds).",
+        url: `${env.ORIGIN}/syd`,
+        mcp: `${env.ORIGIN}/syd/mcp`,
+        openapi: `${env.ORIGIN}/syd/openapi.json`,
+        docs: `${env.ORIGIN}/syd/llms.txt`,
+      },
+      signals: {
+        name: "Wetware Signals",
+        description: "Live Sydney weather, TfNSW traffic/events, and 60-min agentic demand.",
+        url: `${env.ORIGIN}/signals`,
+        syd: `${env.ORIGIN}/signals/syd`,
+      },
+    },
+    discovery: {
+      llms_txt: `${env.ORIGIN}/llms.txt`,
+      bot_txt: `${env.ORIGIN}/bot.txt`,
+      openapi: `${env.ORIGIN}/openapi.json`,
+      x402: `${env.ORIGIN}/.well-known/x402`,
+      mcp: `${env.ORIGIN}/.well-known/mcp.json`,
+      agent_card: `${env.ORIGIN}/.well-known/agent-card.json`,
+      sitemap: `${env.ORIGIN}/sitemap.xml`,
+    },
+  };
+}
+
+export function rootMarkdown(env: Env): string {
+  return `# Wetware (${env.ORIGIN})
+
+Agent-native HTTP and Streamable HTTP MCP services operated by ${env.OPERATOR}, Sydney.
+
+## Services
+- [Print](${env.ORIGIN}/print) — NeurIPS 2026 Sydney poster printing (${env.PRICE_USDC} USDC x402, card, or ${env.PRICE_AUD} AUD PayID) · MCP: \`${env.ORIGIN}/mcp\` · [bot.txt](${env.ORIGIN}/bot.txt)
+- [Verifier](${env.ORIGIN}/checks) — Deterministic CPU verifier (\`gate_action\`, \`verify_artifact\`, \`confirm_binding\`; x402 USDC or Stripe) · MCP: \`${env.ORIGIN}/checks/mcp\` · [bot.txt](${env.ORIGIN}/checks/bot.txt)
+- [Sydney Guide](${env.ORIGIN}/syd) — 80 curated Sydney places (Markdown, JSON, HTML, 3D worlds) · MCP: \`${env.ORIGIN}/syd/mcp\` · [llms.txt](${env.ORIGIN}/syd/llms.txt)
+- [Live Signals](${env.ORIGIN}/signals) — Live Sydney pulse: weather, TfNSW traffic/events, and 60-min agentic search demand (\`/signals/syd\`)
+
+## Discovery
+- \`${env.ORIGIN}/llms.txt\` · \`${env.ORIGIN}/bot.txt\` · \`${env.ORIGIN}/openapi.json\`
+- \`${env.ORIGIN}/.well-known/x402\` · \`${env.ORIGIN}/.well-known/mcp.json\` · \`${env.ORIGIN}/.well-known/agent-card.json\`
+`;
+}
+
 export function wellKnownX402(env: Env) {
   const networks = [
     { network: env.EVM_NETWORK, asset: "USDC", payTo: env.PAY_TO_EVM },

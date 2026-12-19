@@ -6,9 +6,22 @@ import { bazaarResourceServerExtension } from "@x402/extensions/bazaar";
 import { ExactSvmScheme } from "@x402/svm/exact/server";
 import { paymentMiddleware, x402ResourceServer } from "@x402/hono";
 import { MAX_JSON_BYTES, MAX_UPLOAD_BYTES, PAPER, STATUSES, TRANSITIONS, type Status } from "./config";
-import { botTxt, llmsTxt, openApi, offer, robotsTxt, sitemapXml, wellKnownX402 } from "./docs";
+import {
+  botTxt,
+  llmsTxt,
+  openApi,
+  offer,
+  robotsTxt,
+  rootDirectory,
+  rootMarkdown,
+  securityTxt,
+  sitemapXml,
+  wellKnownGlama,
+  wellKnownMcp,
+  wellKnownX402,
+} from "./docs";
 import { orderBazaarExtension } from "./discovery";
-import { docsPage, mcpPage, wantsHtml } from "./page";
+import { docsPage, mcpPage, rootPage, wantsHtml } from "./page";
 import { emailOperator, postDiscord, posterFile } from "./alert";
 import { sendOrderEmail, type EmailEvent } from "./email";
 import type { Order } from "./orders";
@@ -102,7 +115,26 @@ app.onError((err, c) => {
   return fail(c, 500, "internal_error", "internal error");
 });
 
-app.get("/print/static/*", (c) => c.env.ASSETS.fetch(c.req.raw));
+const STATIC_CACHE_CONTROL = "public, max-age=86400, stale-while-revalidate=604800";
+const DISCOVERY_CACHE_CONTROL = "public, max-age=300";
+
+app.get("/print/static/*", async (c) => {
+  const res = await c.env.ASSETS.fetch(c.req.raw);
+  if (res.status !== 200) return res;
+  const headers = new Headers(res.headers);
+  headers.set("Cache-Control", STATIC_CACHE_CONTROL);
+  return new Response(res.body, { status: res.status, statusText: res.statusText, headers });
+});
+
+app.get("/favicon.ico", async (c) => {
+  const url = new URL("/print/static/icon.png", c.req.url);
+  const res = await c.env.ASSETS.fetch(new Request(url, { method: c.req.method }));
+  if (res.status !== 200) return c.body(null, 204, { "Cache-Control": STATIC_CACHE_CONTROL });
+  const headers = new Headers(res.headers);
+  headers.set("Content-Type", "image/png");
+  headers.set("Cache-Control", STATIC_CACHE_CONTROL);
+  return new Response(res.body, { status: 200, headers });
+});
 
 app.use("*", async (c, next) => {
   const limiter = c.req.method === "PUT" ? c.env.UPLOAD_LIMITER : c.env.LIMITER;
@@ -151,19 +183,87 @@ const serveMcp: MiddlewareHandler<{ Bindings: Env; Variables: Vars }> = async (c
 app.all("/mcp", mcpCors, mcpBodyLimit, serveMcp);
 app.all("/print/mcp", mcpCors, mcpBodyLimit, serveMcp);
 
-app.get("/", (c) => c.redirect(`${c.env.ORIGIN}/print`, 302));
+app.get("/", (c) => {
+  c.header(
+    "Link",
+    [
+      `<${c.env.ORIGIN}/llms.txt>; rel="describedby"; type="text/markdown"`,
+      `<${c.env.ORIGIN}/openapi.json>; rel="service-desc"; type="application/openapi+json"`,
+      `<${c.env.ORIGIN}/.well-known/mcp.json>; rel="service-desc"; type="application/json"`,
+      `<${c.env.ORIGIN}/.well-known/x402>; rel="payment"; type="application/json"`,
+    ].join(", "),
+  );
+  c.header("Vary", "Accept");
+  c.header("Cache-Control", DISCOVERY_CACHE_CONTROL);
+  const accept = c.req.header("accept");
+  if (accept && /text\/markdown/i.test(accept) && !/text\/html/i.test(accept)) {
+    return c.body(rootMarkdown(c.env), 200, { "Content-Type": "text/markdown; charset=utf-8" });
+  }
+  if (wantsHtml(accept)) return c.html(rootPage(c.env));
+  return c.json(rootDirectory(c.env));
+});
 app.get("/.well-known/mcp-registry-auth", (c) =>
-  c.text("v=MCPv1; k=ed25519; p=aeT1Wic5rImgom0mVzMeNRCd07yTMMaW24zT69O30hY="),
+  c.text("v=MCPv1; k=ed25519; p=aeT1Wic5rImgom0mVzMeNRCd07yTMMaW24zT69O30hY=", 200, {
+    "Cache-Control": DISCOVERY_CACHE_CONTROL,
+  }),
 );
-app.get("/.well-known/x402", (c) => c.json(wellKnownX402(c.env)));
-app.get("/robots.txt", (c) => c.text(robotsTxt(c.env)));
+app.get("/.well-known/x402", (c) =>
+  c.json(wellKnownX402(c.env), 200, {
+    "Cache-Control": DISCOVERY_CACHE_CONTROL,
+    "Access-Control-Allow-Origin": "*",
+  }),
+);
+app.get("/.well-known/x402.json", (c) =>
+  c.json(wellKnownX402(c.env), 200, {
+    "Cache-Control": DISCOVERY_CACHE_CONTROL,
+    "Access-Control-Allow-Origin": "*",
+  }),
+);
+app.get("/.well-known/glama.json", (c) =>
+  c.json(wellKnownGlama(), 200, {
+    "Cache-Control": "public, max-age=3600",
+    "Access-Control-Allow-Origin": "*",
+  }),
+);
+app.get("/.well-known/mcp.json", (c) =>
+  c.json(wellKnownMcp(c.env), 200, {
+    "Cache-Control": DISCOVERY_CACHE_CONTROL,
+    "Access-Control-Allow-Origin": "*",
+  }),
+);
+app.get("/.well-known/agent.json", (c) => c.redirect(`${c.env.ORIGIN}/.well-known/agent-card.json`, 301));
+app.get("/.well-known/security.txt", (c) =>
+  c.text(securityTxt(c.env), 200, { "Cache-Control": "public, max-age=86400" }),
+);
+app.all("/.well-known/*", (c) =>
+  c.json(
+    { error: "not_found", message: "discovery document not published at this path" },
+    404,
+    { "Cache-Control": "public, max-age=3600", "Access-Control-Allow-Origin": "*" },
+  ),
+);
+app.get("/robots.txt", (c) => c.text(robotsTxt(c.env), 200, { "Cache-Control": DISCOVERY_CACHE_CONTROL }));
 app.get("/sitemap.xml", (c) =>
-  c.body(sitemapXml(c.env), 200, { "Content-Type": "application/xml; charset=utf-8" }),
+  c.body(sitemapXml(c.env), 200, {
+    "Content-Type": "application/xml; charset=utf-8",
+    "Cache-Control": DISCOVERY_CACHE_CONTROL,
+  }),
 );
-app.get("/llms.txt", (c) => c.text(llmsTxt(c.env)));
-app.get("/openapi.json", (c) => c.json(openApi(c.env)));
-app.get("/bot.txt", (c) => c.text(botTxt(c.env)));
-app.get("/print/bot.txt", (c) => c.text(botTxt(c.env)));
+app.get("/llms.txt", (c) => c.text(llmsTxt(c.env), 200, { "Cache-Control": DISCOVERY_CACHE_CONTROL }));
+app.get("/openapi.json", (c) =>
+  c.json(openApi(c.env), 200, {
+    "Cache-Control": DISCOVERY_CACHE_CONTROL,
+    "Access-Control-Allow-Origin": "*",
+  }),
+);
+app.get("/print/openapi.json", (c) =>
+  c.json(openApi(c.env), 200, {
+    "Cache-Control": DISCOVERY_CACHE_CONTROL,
+    "Access-Control-Allow-Origin": "*",
+  }),
+);
+app.get("/bot.txt", (c) => c.text(botTxt(c.env), 200, { "Cache-Control": DISCOVERY_CACHE_CONTROL }));
+app.get("/print/bot.txt", (c) => c.text(botTxt(c.env), 200, { "Cache-Control": DISCOVERY_CACHE_CONTROL }));
 app.get("/print", (c) => {
   c.header("Link", `<${c.env.ORIGIN}/bot.txt>; rel="describedby"; type="text/plain"`);
   c.header("Vary", "Accept");

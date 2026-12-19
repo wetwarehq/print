@@ -1,4 +1,5 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { MONITOR_USER_AGENT, monitorFetch } from "../monitor/src/http";
 import { heartbeatMessage, orderChanges, type OrderSummary } from "../monitor/src/orders";
 import { nextState } from "../monitor/src/state";
 
@@ -58,5 +59,31 @@ describe("order heartbeat", () => {
     ]);
     expect(heartbeatMessage(next.lines, [b, paidA])).toContain("Open: 2 paid");
     expect(next.seen).toEqual({ a: "paid", b: "paid" });
+  });
+});
+
+describe("monitor user agent", () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  it("tags synthetic probes with MONITOR_USER_AGENT while preserving caller headers", async () => {
+    const seen: Headers[] = [];
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (_input, init) => {
+      seen.push(new Headers(init?.headers));
+      return new Response("ok", { status: 200 });
+    });
+
+    await monitorFetch("https://getwetware.xyz/print");
+    await monitorFetch("https://getwetware.xyz/print/admin/orders", {
+      headers: { Authorization: "Bearer secret" },
+    });
+    await monitorFetch("https://getwetware.xyz/bot.txt", {
+      headers: { "User-Agent": "custom/1.0" },
+    });
+
+    expect(seen).toHaveLength(3);
+    expect(seen[0]?.get("user-agent")).toBe(MONITOR_USER_AGENT);
+    expect(seen[1]?.get("user-agent")).toBe(MONITOR_USER_AGENT);
+    expect(seen[1]?.get("authorization")).toBe("Bearer secret");
+    expect(seen[2]?.get("user-agent")).toBe("custom/1.0");
   });
 });
