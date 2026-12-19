@@ -28,7 +28,7 @@ const esc = (s: string) =>
 export function rootPage(env: Env): string {
   const title = "Wetware — Agent-Native Services | getwetware.xyz";
   const description =
-    "Wetware services at getwetware.xyz: NeurIPS 2026 Sydney poster printing (/print), deterministic CPU verifier (/checks), Sydney city guide (/syd), and live signals (/signals).";
+    "Wetware services at getwetware.xyz: deterministic CPU verifier (/checks), Sydney city guide with 390 places (/syd), Helix 509k-page bio vault (/wiki), on-demand Sydney print (/print), and live signals (/signals).";
   return `<!doctype html>
 <html lang="en">
 <head>
@@ -53,13 +53,8 @@ ${STYLE}.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:1re
 </head>
 <body>
 <h1>Wetware <img src="/print/static/butterfly.svg" alt="🦋" width="32" height="32"></h1>
-<p>HTTP and MCP services built in Sydney by ${esc(env.OPERATOR)}.</p>
+<p>Agent-native HTTP &amp; MCP clearinghouse built in Sydney by ${esc(env.OPERATOR)}.</p>
 <div class="grid">
-<div class="card">
-<h2><a href="${esc(env.ORIGIN)}/print">Print</a></h2>
-<p>NeurIPS 2026 Sydney conference posters (A0/A1 matte, pickup at ICC Sydney). Pay with x402 USDC, card, or PayID.</p>
-<p class="meta"><a href="${esc(env.ORIGIN)}/print">Order</a> · <a href="${esc(env.ORIGIN)}/mcp">MCP</a> · <a href="${esc(env.ORIGIN)}/bot.txt">bot.txt</a></p>
-</div>
 <div class="card">
 <h2><a href="${esc(env.ORIGIN)}/checks">Verifier</a></h2>
 <p>Deterministic CPU verifier for autonomous agents (action gating, artifact verification, receipt binding). Cached hits and refusals are free.</p>
@@ -67,16 +62,21 @@ ${STYLE}.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:1re
 </div>
 <div class="card">
 <h2><a href="${esc(env.ORIGIN)}/syd">Sydney Guide</a></h2>
-<p>80 curated Sydney venues for NeurIPS visitors and agents, with live busyness and interactive 3D rooms.</p>
+<p>390 curated Greater Sydney places across 8 regions and 12 categories, with live weather, traffic, busyness, and read-only MCP.</p>
 <p class="meta"><a href="${esc(env.ORIGIN)}/syd">Explore</a> · <a href="${esc(env.ORIGIN)}/syd/connect">Connect MCP</a> · <a href="${esc(env.ORIGIN)}/syd/llms.txt">llms.txt</a></p>
 </div>
 <div class="card">
-<h2><a href="${esc(env.ORIGIN)}/signals">Live Signals</a></h2>
-<p>Real-time Sydney weather, Transport for NSW traffic incidents and events, plus 60-minute agentic search demand.</p>
-<p class="meta"><a href="${esc(env.ORIGIN)}/signals">Overview</a> · <a href="${esc(env.ORIGIN)}/signals/syd">Sydney JSON</a></p>
+<h2><a href="${esc(env.ORIGIN)}/wiki">Helix Bio Vault</a></h2>
+<p>509,646 sealed biological pages (PDB, ChEBI, UniProt, HGNC, PubMed) served over content-addressed HTTP and msg/1.</p>
+<p class="meta"><a href="${esc(env.ORIGIN)}/wiki">Overview</a> · <a href="${esc(env.ORIGIN)}/index?limit=100">Index</a> · <a href="${esc(env.ORIGIN)}/dah">DAH</a></p>
+</div>
+<div class="card">
+<h2><a href="${esc(env.ORIGIN)}/print">Sydney Print</a></h2>
+<p>On-demand Sydney poster &amp; physical print over HTTP (A0/A1 matte, same-day Sydney). Pay with x402 USDC, card, or PayID.</p>
+<p class="meta"><a href="${esc(env.ORIGIN)}/print">Order</a> · <a href="${esc(env.ORIGIN)}/mcp">MCP</a> · <a href="${esc(env.ORIGIN)}/bot.txt">bot.txt</a></p>
 </div>
 </div>
-<p>Machine discovery: <a href="${esc(env.ORIGIN)}/llms.txt">llms.txt</a> · <a href="${esc(env.ORIGIN)}/openapi.json">openapi.json</a> · <a href="${esc(env.ORIGIN)}/.well-known/x402">.well-known/x402</a> · <a href="${esc(env.ORIGIN)}/.well-known/mcp.json">.well-known/mcp.json</a> · <a href="${REPO}">GitHub</a> · <a href="${X_URL}">@wetwarehq</a></p>
+<p>Live telemetry: <a href="${esc(env.ORIGIN)}/signals">Signals</a> (<a href="${esc(env.ORIGIN)}/signals/syd">Sydney JSON</a>) · Machine discovery: <a href="${esc(env.ORIGIN)}/llms.txt">llms.txt</a> · <a href="${esc(env.ORIGIN)}/openapi.json">openapi.json</a> · <a href="${esc(env.ORIGIN)}/.well-known/x402">.well-known/x402</a> · <a href="${esc(env.ORIGIN)}/.well-known/mcp.json">.well-known/mcp.json</a> · <a href="${REPO}">GitHub</a> · <a href="${X_URL}">@wetwarehq</a></p>
 </body>
 </html>`;
 }

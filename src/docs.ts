@@ -13,6 +13,7 @@ Content-Signal: search=yes, ai-input=yes
 Allow: /print
 Allow: /checks
 Allow: /syd
+Allow: /wiki
 Allow: /signals
 Allow: /bot.txt
 Allow: /llms.txt
@@ -46,6 +47,7 @@ export function sitemapXml(env: Env): string {
     `${env.ORIGIN}/syd/places.json`,
     `${env.ORIGIN}/syd/openapi.json`,
     `${env.ORIGIN}/syd/mcp`,
+    `${env.ORIGIN}/wiki`,
   ];
   return `<?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
@@ -70,8 +72,9 @@ export function llmsTxt(env: Env): string {
 ## Sibling Wetware Surfaces (getwetware.xyz)
 - [Wetware Verifier](${env.ORIGIN}/checks): deterministic CPU verifier for autonomous agents (\`gate_action\`, \`verify_artifact\`, \`confirm_binding\`); 1c USD per unmatched delta node (50c first-buyer floor, cached hits free, refusals free); pay with x402 v2 USDC (Base or Solana via PayAI) or Stripe Checkout ([bot.txt](${env.ORIGIN}/checks/bot.txt), [OpenAPI](${env.ORIGIN}/checks/openapi.json), [MCP](${env.ORIGIN}/checks/mcp), [source](https://github.com/wetwareorg/verifier))
 - [Wetware Central Signals](${env.ORIGIN}/signals): live physical busyness (Sydney hours + TfNSW traffic/events + Open-Meteo weather) and orthogonal 60-min agentic HTTP/MCP search demand (\`/signals/syd\`)
-- [Sydney City Guide](${env.ORIGIN}/syd): 80 curated Sydney places for agents (Markdown default, JSON, Wikipedia HTML; [llms.txt](${env.ORIGIN}/syd/llms.txt), [sitemap.xml](${env.ORIGIN}/syd/sitemap.xml))
-- [Sydney City-as-MCP](${env.ORIGIN}/syd/mcp): unauthenticated Streamable HTTP MCP; 8 tools (\`list_places\`, \`live_pulse\`, \`report_liveness\`, \`search_places\`, \`get_place\`, \`nearby_places\`, \`list_categories\`, \`recommend_itinerary\`) and resources (\`wetware://signals/syd\`, \`city://syd/*\`)
+- [Sydney City Guide](${env.ORIGIN}/syd): 390 curated Greater Sydney places across 8 regions & 12 categories for agents (Markdown default, JSON, Wikipedia HTML; [llms.txt](${env.ORIGIN}/syd/llms.txt), [sitemap.xml](${env.ORIGIN}/syd/sitemap.xml))
+- [Sydney City-as-MCP](${env.ORIGIN}/syd/mcp): unauthenticated read-only Streamable HTTP MCP; 7 tools (\`list_places\`, \`live_pulse\`, \`search_places\`, \`get_place\`, \`nearby_places\`, \`list_categories\`, \`recommend_itinerary\`) and resources (\`sydney://places\`, \`sydney://categories\`, \`sydney://pulse\`, \`sydney://traffic\`, \`sydney://places/{id}\`)
+- [Helix Bio Vault](${env.ORIGIN}/wiki): 509,646 sealed biological pages (PDB, ChEBI, UniProt, HGNC, PubMed) over content-addressed HTTP ([index](${env.ORIGIN}/index?limit=100), [DAH](${env.ORIGIN}/dah), [msg/1](${env.ORIGIN}/msg))
 `;
 }
 
@@ -129,16 +132,8 @@ export function rootDirectory(env: Env) {
   return {
     name: env.OPERATOR,
     origin: env.ORIGIN,
-    description: "Agent-native HTTP & MCP services hosted at getwetware.xyz.",
+    description: "Agent-native HTTP & MCP clearinghouse hosted at getwetware.xyz.",
     services: {
-      print: {
-        name: "Wetware Print",
-        description: `NeurIPS 2026 Sydney conference poster printing (${env.PRICE_USDC} USDC x402, card, or ${env.PRICE_AUD} AUD PayID).`,
-        url: `${env.ORIGIN}/print`,
-        mcp: `${env.ORIGIN}/mcp`,
-        openapi: `${env.ORIGIN}/openapi.json`,
-        docs: `${env.ORIGIN}/bot.txt`,
-      },
       checks: {
         name: "Wetware Verifier",
         description: "Deterministic CPU verifier for autonomous agents (gate_action, verify_artifact, confirm_binding).",
@@ -149,11 +144,27 @@ export function rootDirectory(env: Env) {
       },
       syd: {
         name: "Sydney City Guide",
-        description: "80 curated Sydney places for agents and humans (Markdown default, JSON, HTML, 3D worlds).",
+        description: "390 curated Greater Sydney places across 8 regions & 12 categories (Markdown, JSON, HTML, read-only MCP).",
         url: `${env.ORIGIN}/syd`,
         mcp: `${env.ORIGIN}/syd/mcp`,
         openapi: `${env.ORIGIN}/syd/openapi.json`,
         docs: `${env.ORIGIN}/syd/llms.txt`,
+      },
+      wiki: {
+        name: "Helix Bio Vault",
+        description: "509,646 sealed biological pages (PDB, ChEBI, UniProt, HGNC, PubMed) over content-addressed HTTP and msg/1.",
+        url: `${env.ORIGIN}/wiki`,
+        index: `${env.ORIGIN}/index?limit=100`,
+        dah: `${env.ORIGIN}/dah`,
+        msg: `${env.ORIGIN}/msg`,
+      },
+      print: {
+        name: "Wetware Print",
+        description: `On-demand Sydney poster & physical print (${env.PRICE_USDC} USDC x402, card, or ${env.PRICE_AUD} AUD PayID).`,
+        url: `${env.ORIGIN}/print`,
+        mcp: `${env.ORIGIN}/mcp`,
+        openapi: `${env.ORIGIN}/openapi.json`,
+        docs: `${env.ORIGIN}/bot.txt`,
       },
       signals: {
         name: "Wetware Signals",
@@ -177,12 +188,13 @@ export function rootDirectory(env: Env) {
 export function rootMarkdown(env: Env): string {
   return `# Wetware (${env.ORIGIN})
 
-Agent-native HTTP and Streamable HTTP MCP services operated by ${env.OPERATOR}, Sydney.
+Agent-native HTTP and Streamable HTTP MCP clearinghouse operated by ${env.OPERATOR}, Sydney.
 
 ## Services
-- [Print](${env.ORIGIN}/print) — NeurIPS 2026 Sydney poster printing (${env.PRICE_USDC} USDC x402, card, or ${env.PRICE_AUD} AUD PayID) · MCP: \`${env.ORIGIN}/mcp\` · [bot.txt](${env.ORIGIN}/bot.txt)
 - [Verifier](${env.ORIGIN}/checks) — Deterministic CPU verifier (\`gate_action\`, \`verify_artifact\`, \`confirm_binding\`; x402 USDC or Stripe) · MCP: \`${env.ORIGIN}/checks/mcp\` · [bot.txt](${env.ORIGIN}/checks/bot.txt)
-- [Sydney Guide](${env.ORIGIN}/syd) — 80 curated Sydney places (Markdown, JSON, HTML, 3D worlds) · MCP: \`${env.ORIGIN}/syd/mcp\` · [llms.txt](${env.ORIGIN}/syd/llms.txt)
+- [Sydney Guide](${env.ORIGIN}/syd) — 390 curated Greater Sydney places across 8 regions & 12 categories (Markdown, JSON, HTML, read-only MCP) · MCP: \`${env.ORIGIN}/syd/mcp\` · [llms.txt](${env.ORIGIN}/syd/llms.txt)
+- [Helix Bio Vault](${env.ORIGIN}/wiki) — 509,646 sealed biological pages (PDB, ChEBI, UniProt, HGNC, PubMed) · [Index](${env.ORIGIN}/index?limit=100) · [DAH](${env.ORIGIN}/dah)
+- [Sydney Print](${env.ORIGIN}/print) — On-demand Sydney poster & physical print (${env.PRICE_USDC} USDC x402, card, or ${env.PRICE_AUD} AUD PayID) · MCP: \`${env.ORIGIN}/mcp\` · [bot.txt](${env.ORIGIN}/bot.txt)
 - [Live Signals](${env.ORIGIN}/signals) — Live Sydney pulse: weather, TfNSW traffic/events, and 60-min agentic search demand (\`/signals/syd\`)
 
 ## Discovery
@@ -217,7 +229,7 @@ export function wellKnownX402(env: Env) {
         url: `${env.ORIGIN}/print`,
         method: "POST",
         type: "http",
-        description: `NeurIPS 2026 Sydney poster printing (${env.PRICE_USDC} USDC).`,
+        description: `On-demand Sydney poster & physical print (${env.PRICE_USDC} USDC).`,
         offer: `${env.ORIGIN}/print`,
         openapi: `${env.ORIGIN}/openapi.json`,
         mcp: `${env.ORIGIN}/mcp`,
