@@ -47,42 +47,44 @@ export function rootPage(env: Env): string {
 :root{color-scheme:dark light;--bg:#0b0d10;--fg:#e6edf3;--dim:#7d8590;--line:#21262d;--link:#58a6ff;--verb:#3fb950;--code:#11151b}
 @media(prefers-color-scheme:light){:root{--bg:#fff;--fg:#111418;--dim:#57606a;--line:#d0d7de;--link:#0969da;--verb:#1a7f37;--code:#f6f8fa}}
 *{box-sizing:border-box}
-body{margin:0 auto;max-width:82ch;padding:28px 18px 40px;background:var(--bg);color:var(--fg);font:13.5px/1.6 ui-monospace,SFMono-Regular,"SF Mono",Menlo,Consolas,monospace;-webkit-text-size-adjust:100%}
+body{margin:0 auto;max-width:96ch;padding:24px 18px 36px;background:var(--bg);color:var(--fg);font:13px/1.55 ui-monospace,SFMono-Regular,"SF Mono",Menlo,Consolas,monospace;-webkit-text-size-adjust:100%}
 a{color:var(--link);text-decoration:none}a:hover{text-decoration:underline}
-.top{display:flex;justify-content:space-between;gap:12px;border-bottom:1px solid var(--line);padding-bottom:8px;margin-bottom:14px}
+.top{display:flex;flex-wrap:wrap;justify-content:space-between;gap:4px 12px;border-bottom:1px solid var(--line);padding-bottom:8px;margin-bottom:12px}
 .dim{color:var(--dim)}.v{color:var(--verb);font-weight:600}
-h2{font-size:12px;font-weight:600;letter-spacing:.08em;color:var(--dim);margin:20px 0 8px;border-bottom:1px solid var(--line);padding-bottom:4px}
-.tbl{width:100%;overflow-x:auto}
-table{width:100%;border-collapse:collapse;font-size:13px;white-space:nowrap}
-th,td{text-align:left;padding:4px 12px 4px 0;vertical-align:top}
-th{color:var(--dim);font-weight:500;font-size:12px}
-td:last-child,th:last-child{padding-right:0;white-space:normal}
-pre{margin:0;padding:10px 12px;background:var(--code);border:1px solid var(--line);overflow-x:auto;font:inherit;line-height:1.55}
+h2{font-size:11.5px;font-weight:600;letter-spacing:.08em;color:var(--dim);margin:18px 0 8px;border-bottom:1px solid var(--line);padding-bottom:4px}
+.ep{display:grid;grid-template-columns:4.5ch 9ch 12ch 18ch 1fr;gap:4px 12px;padding:4px 0;align-items:baseline}
+.ep.hd{color:var(--dim);font-size:11.5px;padding-top:0}
+pre{margin:0;padding:10px 12px;background:var(--code);border:1px solid var(--line);overflow-x:auto;font:12.5px/1.55 inherit}
 .row{display:flex;flex-wrap:wrap;gap:6px 14px}
-footer{margin-top:24px;padding-top:10px;border-top:1px solid var(--line);color:var(--dim);font-size:12px;display:flex;flex-wrap:wrap;justify-content:space-between;gap:8px}
+footer{margin-top:20px;padding-top:10px;border-top:1px solid var(--line);color:var(--dim);font-size:12px;display:flex;flex-wrap:wrap;justify-content:space-between;gap:8px}
+@media(max-width:720px){
+  .ep.hd{display:none}
+  .ep{grid-template-columns:4.5ch auto 1fr;gap:2px 8px;padding:8px 0;border-bottom:1px solid var(--line)}
+  .ep:last-child{border-bottom:0}
+  .ep .pay,.ep .sum{grid-column:1 / -1}
+  .ep .pay{color:var(--dim);font-size:12px}
+}
 </style>
 </head>
 <body>
 <div class="top"><span><strong>WETWARE(1)</strong> <span class="dim">getwetware.xyz</span></span><span class="dim">HTTP/1.1 · MCP · x402</span></div>
-<p style="margin:0 0 6px">cpu-verifier · bit-vaults · physical-rail <span class="dim">— zero-frontend agentic http</span></p>
+<p style="margin:0 0 4px">cpu-verifier · bit-vaults · physical-rail <span class="dim">— zero-frontend agentic http</span></p>
 <h2>ENDPOINTS</h2>
-<div class="tbl"><table>
-<thead><tr><th>METHOD</th><th>PATH</th><th>PROTO</th><th>PAY</th><th>SUMMARY</th></tr></thead>
-<tbody>
-<tr><td class="v">POST</td><td><a href="${o}/checks">/checks</a></td><td>http · <a href="${o}/checks/mcp">mcp</a></td><td>x402 · stripe</td><td>deterministic cpu verifier (<a href="${o}/checks/openapi.json">openapi</a> · <a href="${o}/checks/bot.txt">bot.txt</a>)</td></tr>
-<tr><td class="v">GET</td><td><a href="${o}/syd">/syd</a></td><td>http · <a href="${o}/syd/mcp">mcp</a></td><td>free · x402</td><td>sydney bit vault: 390 places, 8 regions (<a href="${o}/syd/connect">connect</a> · <a href="${o}/syd/llms.txt">llms.txt</a>)</td></tr>
-<tr><td class="v">GET</td><td><a href="${o}/wiki">/wiki</a></td><td>http · <a href="${o}/msg">msg/1</a></td><td>free</td><td>helix bio vault: 509,646 sealed pages (<a href="${o}/index?limit=100">index</a> · <a href="${o}/dah">dah</a>)</td></tr>
-<tr><td class="v">POST</td><td><a href="${o}/print">/print</a></td><td>http · <a href="${o}/mcp">mcp</a></td><td>x402 · card · payid</td><td>sydney on-demand poster &amp; physical print (<a href="${o}/openapi.json">openapi</a> · <a href="${o}/bot.txt">bot.txt</a>)</td></tr>
-<tr><td class="v">GET</td><td><a href="${o}/signals">/signals</a></td><td>http · json</td><td>free</td><td>live weather, tfnsw traffic &amp; 60m demand (<a href="${o}/signals/syd">/signals/syd</a>)</td></tr>
-</tbody>
-</table></div>
+<div class="eps">
+<div class="ep hd"><span>VERB</span><span>PATH</span><span>PROTO</span><span>PAY</span><span>SUMMARY</span></div>
+<div class="ep"><span class="v">POST</span><a href="${o}/checks">/checks</a><span>http·<a href="${o}/checks/mcp">mcp</a></span><span class="pay">x402 · stripe</span><span class="sum">cpu verifier (<a href="${o}/checks/openapi.json">openapi</a> · <a href="${o}/checks/bot.txt">bot.txt</a>)</span></div>
+<div class="ep"><span class="v">GET</span><a href="${o}/syd">/syd</a><span>http·<a href="${o}/syd/mcp">mcp</a></span><span class="pay">free · x402</span><span class="sum">sydney vault: 390 places, 8 regions (<a href="${o}/syd/connect">connect</a> · <a href="${o}/syd/llms.txt">llms.txt</a>)</span></div>
+<div class="ep"><span class="v">GET</span><a href="${o}/wiki">/wiki</a><span>http·<a href="${o}/msg">msg/1</a></span><span class="pay">free</span><span class="sum">helix bio vault: 509,646 pages (<a href="${o}/index?limit=100">index</a> · <a href="${o}/dah">dah</a>)</span></div>
+<div class="ep"><span class="v">POST</span><a href="${o}/print">/print</a><span>http·<a href="${o}/mcp">mcp</a></span><span class="pay">x402 · card · payid</span><span class="sum">sydney on-demand print (<a href="${o}/openapi.json">openapi</a> · <a href="${o}/bot.txt">bot.txt</a>)</span></div>
+<div class="ep"><span class="v">GET</span><a href="${o}/signals">/signals</a><span>http·json</span><span class="pay">free</span><span class="sum">live weather, tfnsw traffic &amp; 60m demand (<a href="${o}/signals/syd">/signals/syd</a>)</span></div>
+</div>
 <h2>USAGE</h2>
-<pre>curl -s ${o}/                              <span class="dim"># json directory</span>
-curl -s -H 'Accept: text/markdown' ${o}/   <span class="dim"># markdown index</span>
-curl -s ${o}/checks                        <span class="dim"># cpu verifier offer</span>
-curl -s ${o}/syd/places.json               <span class="dim"># 390 sydney places</span>
-curl -s ${o}/wiki/pdb:1M17                 <span class="dim"># sealed bio locus</span>
-curl -s '${o}/index?limit=100'             <span class="dim"># paginated bio index</span></pre>
+<pre>curl -s ${o}/                            <span class="dim"># json directory</span>
+curl -s -H 'Accept: text/plain' ${o}/    <span class="dim"># cli help text</span>
+curl -s ${o}/checks                      <span class="dim"># cpu verifier offer</span>
+curl -s ${o}/syd/places.json             <span class="dim"># 390 sydney places</span>
+curl -s ${o}/wiki/pdb:1M17               <span class="dim"># sealed bio locus</span>
+curl -s '${o}/index?limit=100'           <span class="dim"># paginated bio index</span></pre>
 <h2>MCP (STREAMABLE HTTP · AUTH=NONE)</h2>
 <div class="row"><a href="${o}/checks/mcp">${o}/checks/mcp</a><a href="${o}/syd/mcp">${o}/syd/mcp</a><a href="${o}/mcp">${o}/mcp</a></div>
 <h2>DISCOVERY</h2>
