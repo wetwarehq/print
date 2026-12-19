@@ -199,6 +199,9 @@ app.get("/", (c) => {
   if (accept && /text\/markdown/i.test(accept) && !/text\/html/i.test(accept)) {
     return c.body(rootMarkdown(c.env), 200, { "Content-Type": "text/markdown; charset=utf-8" });
   }
+  if (accept && /text\/plain/i.test(accept) && !/text\/html/i.test(accept) && !/application\/json/i.test(accept)) {
+    return c.body(rootMarkdown(c.env), 200, { "Content-Type": "text/plain; charset=utf-8" });
+  }
   if (wantsHtml(accept)) return c.html(rootPage(c.env));
   return c.json(rootDirectory(c.env));
 });

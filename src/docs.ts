@@ -186,20 +186,28 @@ export function rootDirectory(env: Env) {
 }
 
 export function rootMarkdown(env: Env): string {
-  return `# Wetware (${env.ORIGIN})
+  const o = env.ORIGIN;
+  return `# WETWARE(1) — ${o}
+# cpu-verifier · bit-vaults · physical-rail · cli-agent-http
 
-Agent-native HTTP and Streamable HTTP MCP clearinghouse operated by ${env.OPERATOR}, Sydney.
+## ENDPOINTS
+- POST ${o}/checks   | http, mcp (${o}/checks/mcp) | x402, stripe | deterministic cpu verifier
+- GET  ${o}/syd      | http, mcp (${o}/syd/mcp)    | free, x402   | sydney bit vault (390 places, 8 regions)
+- GET  ${o}/wiki     | http, msg/1 (${o}/msg)      | free         | helix bio vault (509,646 sealed pages)
+- POST ${o}/print    | http, mcp (${o}/mcp)        | x402, card, payid | sydney on-demand poster & physical print
+- GET  ${o}/signals  | http, json                  | free         | live weather, tfnsw traffic & 60m demand
 
-## Services
-- [Verifier](${env.ORIGIN}/checks) — Deterministic CPU verifier (\`gate_action\`, \`verify_artifact\`, \`confirm_binding\`; x402 USDC or Stripe) · MCP: \`${env.ORIGIN}/checks/mcp\` · [bot.txt](${env.ORIGIN}/checks/bot.txt)
-- [Sydney Guide](${env.ORIGIN}/syd) — 390 curated Greater Sydney places across 8 regions & 12 categories (Markdown, JSON, HTML, read-only MCP) · MCP: \`${env.ORIGIN}/syd/mcp\` · [llms.txt](${env.ORIGIN}/syd/llms.txt)
-- [Helix Bio Vault](${env.ORIGIN}/wiki) — 509,646 sealed biological pages (PDB, ChEBI, UniProt, HGNC, PubMed) · [Index](${env.ORIGIN}/index?limit=100) · [DAH](${env.ORIGIN}/dah)
-- [Sydney Print](${env.ORIGIN}/print) — On-demand Sydney poster & physical print (${env.PRICE_USDC} USDC x402, card, or ${env.PRICE_AUD} AUD PayID) · MCP: \`${env.ORIGIN}/mcp\` · [bot.txt](${env.ORIGIN}/bot.txt)
-- [Live Signals](${env.ORIGIN}/signals) — Live Sydney pulse: weather, TfNSW traffic/events, and 60-min agentic search demand (\`/signals/syd\`)
+## USAGE
+\`\`\`sh
+curl -s ${o}/
+curl -s ${o}/checks
+curl -s ${o}/syd/places.json
+curl -s ${o}/wiki/pdb:1M17
+curl -s '${o}/index?limit=100'
+\`\`\`
 
-## Discovery
-- \`${env.ORIGIN}/llms.txt\` · \`${env.ORIGIN}/bot.txt\` · \`${env.ORIGIN}/openapi.json\`
-- \`${env.ORIGIN}/.well-known/x402\` · \`${env.ORIGIN}/.well-known/mcp.json\` · \`${env.ORIGIN}/.well-known/agent-card.json\`
+## DISCOVERY
+${o}/llms.txt · ${o}/bot.txt · ${o}/openapi.json · ${o}/.well-known/x402 · ${o}/.well-known/mcp.json · ${o}/.well-known/agent-card.json
 `;
 }
 
