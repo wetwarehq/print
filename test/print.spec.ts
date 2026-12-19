@@ -1215,3 +1215,44 @@ describe("MCP", () => {
     expect(response.headers.get("access-control-expose-headers")).toBe("mcp-session-id");
   });
 });
+
+describe("security hardening", () => {
+  it("sets strict security headers on HTML and private no-store on admin routes", async () => {
+    const rootHtml = await call("/", { headers: { Accept: "text/html" } });
+    expect(rootHtml.status).toBe(200);
+    expect(rootHtml.headers.get("x-content-type-options")).toBe("nosniff");
+    expect(rootHtml.headers.get("x-frame-options")).toBe("DENY");
+    expect(rootHtml.headers.get("referrer-policy")).toBe("no-referrer");
+    expect(rootHtml.headers.get("content-security-policy")).toContain("frame-ancestors 'none'");
+    expect(rootHtml.headers.get("content-security-policy")).toContain("default-src 'none'");
+
+    const unauth = await call("/print/admin/orders");
+    expect(unauth.status).toBe(401);
+    expect(unauth.headers.get("cache-control")).toBe("private, no-store");
+
+    const authed = await call("/print/admin/orders", {
+      headers: { Authorization: `Bearer ${env.PRINT_ADMIN_TOKEN}` },
+    });
+    expect(authed.status).toBe(200);
+    expect(authed.headers.get("cache-control")).toBe("private, no-store");
+  });
+
+  it("blocks SSRF pdf URLs (localhost, IP literals, non-443 ports, credentials)", async () => {
+    const badUrls = [
+      "https://localhost/poster.pdf",
+      "https://internal.local/poster.pdf",
+      "https://127.0.0.1/poster.pdf",
+      "https://[::1]/poster.pdf",
+      "https://example.com:8443/poster.pdf",
+      "https://user:pass@example.com/poster.pdf",
+    ];
+    for (const pdf of badUrls) {
+      const res = await call("/print/payid", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name: "Sec Test", contact: "sec@example.com", pdf }),
+      });
+      expect(res.status, `expected 400 for ${pdf}`).toBe(400);
+    }
+  });
+});

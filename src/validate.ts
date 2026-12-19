@@ -32,6 +32,67 @@ export class InputError extends Error {
 }
 
 const UPLOAD_ID = /^[a-z2-7]{16}$/;
+const MAX_PDF_REDIRECTS = 3;
+
+function isPrivateOrLocalHostname(rawHost: string): boolean {
+  const host = rawHost.toLowerCase().replace(/^\[|\]$/g, "").replace(/\.+$/, "");
+  if (!host || host === "localhost" || !host.includes(".")) return true;
+  if (
+    host.endsWith(".localhost") ||
+    host.endsWith(".local") ||
+    host.endsWith(".internal") ||
+    host.endsWith(".home.arpa")
+  ) {
+    return true;
+  }
+  // Reject all IPv6 literals and dotted-quad/integer IPv4 literals to prevent SSRF to loopback/private/link-local space.
+  if (host.includes(":") || /^\d+$/.test(host) || /^0x[0-9a-f]+$/i.test(host)) return true;
+  if (/^\d{1,3}(\.\d{1,3}){3}$/.test(host)) return true;
+  return false;
+}
+
+export function parseSafePublicHttpsUrl(raw: string): URL {
+  let parsed: URL;
+  try {
+    parsed = new URL(raw);
+  } catch {
+    throw new InputError("invalid_field", "pdf must be an https URL");
+  }
+  if (parsed.protocol !== "https:") {
+    throw new InputError("invalid_field", "pdf must be an https URL");
+  }
+  if (parsed.username || parsed.password) {
+    throw new InputError("invalid_field", "pdf URL must not contain credentials");
+  }
+  if (parsed.port && parsed.port !== "443") {
+    throw new InputError("invalid_field", "pdf URL must use standard HTTPS port 443");
+  }
+  if (isPrivateOrLocalHostname(parsed.hostname)) {
+    throw new InputError("invalid_field", "pdf URL must use a public hostname");
+  }
+  return parsed;
+}
+
+export async function safeFetchPublicHttps(
+  rawUrl: string,
+  init: Omit<RequestInit, "redirect"> = {},
+): Promise<Response> {
+  let current = parseSafePublicHttpsUrl(rawUrl);
+  for (let hop = 0; hop <= MAX_PDF_REDIRECTS; hop++) {
+    const res = await fetch(current.toString(), { ...init, redirect: "manual" });
+    if (res.status >= 300 && res.status < 400) {
+      const location = res.headers.get("location");
+      res.body?.cancel();
+      if (!location || hop === MAX_PDF_REDIRECTS) {
+        throw new InputError("pdf_unreachable", "pdf URL redirected too many times or lacked Location", 422);
+      }
+      current = parseSafePublicHttpsUrl(new URL(location, current).toString());
+      continue;
+    }
+    return res;
+  }
+  throw new InputError("pdf_unreachable", "could not fetch pdf URL", 422);
+}
 
 export const normalizePromoCode = (value: string) => value.toUpperCase().replace(/[\s-]/g, "");
 
@@ -97,13 +158,7 @@ export function parseOrder(body: unknown): OrderInput {
     if (!UPLOAD_ID.test(upload)) throw new InputError("invalid_field", "upload is not a valid upload id");
     poster = { upload };
   } else {
-    let parsed: URL;
-    try {
-      parsed = new URL(url!);
-    } catch {
-      throw new InputError("invalid_field", "pdf must be an https URL");
-    }
-    if (parsed.protocol !== "https:") throw new InputError("invalid_field", "pdf must be an https URL");
+    const parsed = parseSafePublicHttpsUrl(url!);
     poster = { url: parsed.toString() };
   }
 
@@ -118,12 +173,12 @@ export async function checkPoster(poster: OrderInput["poster"], env: Env): Promi
   }
   let res: Response;
   try {
-    res = await fetch(poster.url, {
+    res = await safeFetchPublicHttps(poster.url, {
       headers: { Range: "bytes=0-1023", "User-Agent": "wetware-print/1.0" },
-      redirect: "follow",
       signal: AbortSignal.timeout(10_000),
     });
-  } catch {
+  } catch (err) {
+    if (err instanceof InputError) throw err;
     throw new InputError("pdf_unreachable", "could not fetch pdf URL", 422);
   }
   if (!res.ok) {
