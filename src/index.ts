@@ -137,6 +137,24 @@ app.get("/favicon.ico", async (c) => {
 });
 
 app.use("*", async (c, next) => {
+  await next();
+  c.res.headers.set("X-Content-Type-Options", "nosniff");
+  c.res.headers.set("Referrer-Policy", "no-referrer");
+  c.res.headers.set("X-Frame-Options", "DENY");
+  c.res.headers.set("Permissions-Policy", "geolocation=(), microphone=(), camera=()");
+  const ct = c.res.headers.get("content-type") ?? "";
+  if (ct.includes("text/html") && !c.res.headers.has("content-security-policy")) {
+    const path = new URL(c.req.url).pathname;
+    c.res.headers.set(
+      "Content-Security-Policy",
+      path === "/"
+        ? "default-src 'none'; style-src 'unsafe-inline'; img-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'"
+        : "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; form-action 'self' https://checkout.stripe.com; base-uri 'none'; frame-ancestors 'none'",
+    );
+  }
+});
+
+app.use("*", async (c, next) => {
   const limiter = c.req.method === "PUT" ? c.env.UPLOAD_LIMITER : c.env.LIMITER;
   const { success } = await limiter.limit({ key: clientIp(c) });
   if (!success) return fail(c, 429, "rate_limited", "too many requests, slow down");
@@ -638,16 +656,24 @@ app.post("/print/stripe/webhook", async (c) => {
   return c.json({ received: true });
 });
 
+async function sha256Equal(left: string, right: string): Promise<boolean> {
+  const enc = new TextEncoder();
+  const [a, b] = await Promise.all([
+    crypto.subtle.digest("SHA-256", enc.encode(left)),
+    crypto.subtle.digest("SHA-256", enc.encode(right)),
+  ]);
+  return crypto.subtle.timingSafeEqual(a, b);
+}
+
 const admin: MiddlewareHandler<{ Bindings: Env; Variables: Vars }> = async (c, next) => {
   const expected = c.env.PRINT_ADMIN_TOKEN;
   const given = c.req.header("authorization")?.replace(/^Bearer\s+/i, "") ?? "";
-  const enc = new TextEncoder();
-  const [a, b] = await Promise.all([
-    crypto.subtle.digest("SHA-256", enc.encode(given)),
-    crypto.subtle.digest("SHA-256", enc.encode(expected ?? "")),
-  ]);
-  if (!expected || !crypto.subtle.timingSafeEqual(a, b)) return fail(c, 401, "unauthorized", "admin token required");
+  if (!expected || !(await sha256Equal(given, expected))) {
+    c.header("Cache-Control", "private, no-store");
+    return fail(c, 401, "unauthorized", "admin token required");
+  }
   await next();
+  c.res.headers.set("Cache-Control", "private, no-store");
 };
 
 app.post("/print/admin/promos", admin, jsonLimit, async (c) => {
@@ -760,7 +786,7 @@ app.post("/print/:id/status", admin, jsonLimit, async (c) => {
   }
   if (next === "picked_up" && current.passphrase) {
     const given = typeof body?.passphrase === "string" ? normalizePassphrase(body.passphrase) : "";
-    if (given !== current.passphrase) {
+    if (!(await sha256Equal(given, current.passphrase))) {
       return fail(c, 403, "passphrase_mismatch", "picked_up needs the buyer's pickup passphrase");
     }
   }

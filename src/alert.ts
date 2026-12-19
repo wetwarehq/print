@@ -1,7 +1,7 @@
 import { isEmail, toHtml } from "./email";
 import type { Order } from "./orders";
 import { renderPreview } from "./preview";
-import { uploadKey } from "./validate";
+import { safeFetchPublicHttps, uploadKey } from "./validate";
 
 // Discord rejects files over 10 MiB on unboosted servers; Email Sending caps a message at 25 MiB after base64.
 export const DISCORD_FILE_BYTES = 10 * 1024 * 1024;
@@ -53,7 +53,7 @@ export async function posterFile(env: Env, o: Order, max = EMAIL_FILE_BYTES): Pr
       }
       return withPreview({ name, bytes: new Uint8Array(await obj.arrayBuffer()) }, o.id);
     }
-    const res = await fetch(o.poster.url, { redirect: "follow" });
+    const res = await safeFetchPublicHttps(o.poster.url, { signal: AbortSignal.timeout(15_000) });
     if (!res.ok || !res.body || Number(res.headers.get("content-length") ?? 0) > max) {
       await res.body?.cancel();
       return null;
