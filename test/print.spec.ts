@@ -220,7 +220,8 @@ describe("crawler discovery", () => {
     expect(rootJsonRes.headers.get("vary")).toBe("Accept");
     expect(rootJsonRes.headers.get("cache-control")).toContain("public");
     const rootJson = (await rootJsonRes.json()) as any;
-    expect(Object.keys(rootJson.services)).toEqual(["print", "checks", "syd", "signals"]);
+    expect(Object.keys(rootJson.services)).toEqual(["checks", "syd", "wiki", "print", "signals"]);
+    expect(rootJson.services.wiki.url).toBe(`${ORIGIN}/wiki`);
 
     const rootHtmlRes = await call("/", { headers: { Accept: "text/html,application/xhtml+xml" } });
     expect(rootHtmlRes.status).toBe(200);
