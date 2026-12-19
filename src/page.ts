@@ -26,57 +26,68 @@ const esc = (s: string) =>
   s.replace(/[&<>"']/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[ch]!);
 
 export function rootPage(env: Env): string {
-  const title = "Wetware — Agent-Native Services | getwetware.xyz";
+  const o = esc(env.ORIGIN);
+  const title = "wetware — getwetware.xyz";
   const description =
-    "Wetware services at getwetware.xyz: deterministic CPU verifier (/checks), Sydney city guide with 390 places (/syd), Helix 509k-page bio vault (/wiki), on-demand Sydney print (/print), and live signals (/signals).";
+    "cli-agent-http clearinghouse at getwetware.xyz: /checks, /syd, /wiki, /print, /signals.";
   return `<!doctype html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#ffffff">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="color-scheme" content="dark light">
 <link rel="icon" href="/print/static/icon.png" type="image/png">
 <title>${title}</title>
 <meta name="description" content="${esc(description)}">
-<link rel="canonical" href="${esc(env.ORIGIN)}/">
-<link rel="alternate" type="text/markdown" href="${esc(env.ORIGIN)}/llms.txt">
-<link rel="alternate" type="application/json" href="${esc(env.ORIGIN)}/.well-known/x402">
-<link rel="service-desc" type="application/json" href="${esc(env.ORIGIN)}/.well-known/mcp.json">
+<link rel="canonical" href="${o}/">
+<link rel="alternate" type="text/markdown" href="${o}/llms.txt">
+<link rel="alternate" type="application/json" href="${o}/.well-known/x402">
+<link rel="service-desc" type="application/json" href="${o}/.well-known/mcp.json">
 <style>
-${STYLE}.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:1rem;margin:1.2rem 0}
-.card{border:1px solid #a2a9b1;background:#f8f9fa;padding:.9rem 1rem}
-.card h2{border-bottom:0;margin:0 0 .35rem;font-size:1.25rem}
-.card p{margin:.3rem 0;font-size:.95rem}
-.meta{font-size:.82rem;color:#54595d}
-@media (max-width:720px){.grid{grid-template-columns:1fr}}
+:root{color-scheme:dark light;--bg:#0b0d10;--fg:#e6edf3;--dim:#7d8590;--line:#21262d;--link:#58a6ff;--verb:#3fb950;--code:#11151b}
+@media(prefers-color-scheme:light){:root{--bg:#fff;--fg:#111418;--dim:#57606a;--line:#d0d7de;--link:#0969da;--verb:#1a7f37;--code:#f6f8fa}}
+*{box-sizing:border-box}
+body{margin:0 auto;max-width:82ch;padding:28px 18px 40px;background:var(--bg);color:var(--fg);font:13.5px/1.6 ui-monospace,SFMono-Regular,"SF Mono",Menlo,Consolas,monospace;-webkit-text-size-adjust:100%}
+a{color:var(--link);text-decoration:none}a:hover{text-decoration:underline}
+.top{display:flex;justify-content:space-between;gap:12px;border-bottom:1px solid var(--line);padding-bottom:8px;margin-bottom:14px}
+.dim{color:var(--dim)}.v{color:var(--verb);font-weight:600}
+h2{font-size:12px;font-weight:600;letter-spacing:.08em;color:var(--dim);margin:20px 0 8px;border-bottom:1px solid var(--line);padding-bottom:4px}
+.tbl{width:100%;overflow-x:auto}
+table{width:100%;border-collapse:collapse;font-size:13px;white-space:nowrap}
+th,td{text-align:left;padding:4px 12px 4px 0;vertical-align:top}
+th{color:var(--dim);font-weight:500;font-size:12px}
+td:last-child,th:last-child{padding-right:0;white-space:normal}
+pre{margin:0;padding:10px 12px;background:var(--code);border:1px solid var(--line);overflow-x:auto;font:inherit;line-height:1.55}
+.row{display:flex;flex-wrap:wrap;gap:6px 14px}
+footer{margin-top:24px;padding-top:10px;border-top:1px solid var(--line);color:var(--dim);font-size:12px;display:flex;flex-wrap:wrap;justify-content:space-between;gap:8px}
 </style>
 </head>
 <body>
-<h1>Wetware <img src="/print/static/butterfly.svg" alt="🦋" width="32" height="32"></h1>
-<p>Agent-native HTTP &amp; MCP clearinghouse built in Sydney by ${esc(env.OPERATOR)}.</p>
-<div class="grid">
-<div class="card">
-<h2><a href="${esc(env.ORIGIN)}/checks">Verifier</a></h2>
-<p>Deterministic CPU verifier for autonomous agents (action gating, artifact verification, receipt binding). Cached hits and refusals are free.</p>
-<p class="meta"><a href="${esc(env.ORIGIN)}/checks">Offer</a> · <a href="${esc(env.ORIGIN)}/checks/bot.txt">bot.txt</a> · <a href="${esc(env.ORIGIN)}/checks/openapi.json">OpenAPI</a></p>
-</div>
-<div class="card">
-<h2><a href="${esc(env.ORIGIN)}/syd">Sydney Guide</a></h2>
-<p>390 curated Greater Sydney places across 8 regions and 12 categories, with live weather, traffic, busyness, and read-only MCP.</p>
-<p class="meta"><a href="${esc(env.ORIGIN)}/syd">Explore</a> · <a href="${esc(env.ORIGIN)}/syd/connect">Connect MCP</a> · <a href="${esc(env.ORIGIN)}/syd/llms.txt">llms.txt</a></p>
-</div>
-<div class="card">
-<h2><a href="${esc(env.ORIGIN)}/wiki">Helix Bio Vault</a></h2>
-<p>509,646 sealed biological pages (PDB, ChEBI, UniProt, HGNC, PubMed) served over content-addressed HTTP and msg/1.</p>
-<p class="meta"><a href="${esc(env.ORIGIN)}/wiki">Overview</a> · <a href="${esc(env.ORIGIN)}/index?limit=100">Index</a> · <a href="${esc(env.ORIGIN)}/dah">DAH</a></p>
-</div>
-<div class="card">
-<h2><a href="${esc(env.ORIGIN)}/print">Sydney Print</a></h2>
-<p>On-demand Sydney poster &amp; physical print over HTTP (A0/A1 matte, same-day Sydney). Pay with x402 USDC, card, or PayID.</p>
-<p class="meta"><a href="${esc(env.ORIGIN)}/print">Order</a> · <a href="${esc(env.ORIGIN)}/mcp">MCP</a> · <a href="${esc(env.ORIGIN)}/bot.txt">bot.txt</a></p>
-</div>
-</div>
-<p>Live telemetry: <a href="${esc(env.ORIGIN)}/signals">Signals</a> (<a href="${esc(env.ORIGIN)}/signals/syd">Sydney JSON</a>) · Machine discovery: <a href="${esc(env.ORIGIN)}/llms.txt">llms.txt</a> · <a href="${esc(env.ORIGIN)}/openapi.json">openapi.json</a> · <a href="${esc(env.ORIGIN)}/.well-known/x402">.well-known/x402</a> · <a href="${esc(env.ORIGIN)}/.well-known/mcp.json">.well-known/mcp.json</a> · <a href="${REPO}">GitHub</a> · <a href="${X_URL}">@wetwarehq</a></p>
+<div class="top"><span><strong>WETWARE(1)</strong> <span class="dim">getwetware.xyz</span></span><span class="dim">HTTP/1.1 · MCP · x402</span></div>
+<p style="margin:0 0 6px">cpu-verifier · bit-vaults · physical-rail <span class="dim">— zero-frontend agentic http</span></p>
+<h2>ENDPOINTS</h2>
+<div class="tbl"><table>
+<thead><tr><th>METHOD</th><th>PATH</th><th>PROTO</th><th>PAY</th><th>SUMMARY</th></tr></thead>
+<tbody>
+<tr><td class="v">POST</td><td><a href="${o}/checks">/checks</a></td><td>http · <a href="${o}/checks/mcp">mcp</a></td><td>x402 · stripe</td><td>deterministic cpu verifier (<a href="${o}/checks/openapi.json">openapi</a> · <a href="${o}/checks/bot.txt">bot.txt</a>)</td></tr>
+<tr><td class="v">GET</td><td><a href="${o}/syd">/syd</a></td><td>http · <a href="${o}/syd/mcp">mcp</a></td><td>free · x402</td><td>sydney bit vault: 390 places, 8 regions (<a href="${o}/syd/connect">connect</a> · <a href="${o}/syd/llms.txt">llms.txt</a>)</td></tr>
+<tr><td class="v">GET</td><td><a href="${o}/wiki">/wiki</a></td><td>http · <a href="${o}/msg">msg/1</a></td><td>free</td><td>helix bio vault: 509,646 sealed pages (<a href="${o}/index?limit=100">index</a> · <a href="${o}/dah">dah</a>)</td></tr>
+<tr><td class="v">POST</td><td><a href="${o}/print">/print</a></td><td>http · <a href="${o}/mcp">mcp</a></td><td>x402 · card · payid</td><td>sydney on-demand poster &amp; physical print (<a href="${o}/openapi.json">openapi</a> · <a href="${o}/bot.txt">bot.txt</a>)</td></tr>
+<tr><td class="v">GET</td><td><a href="${o}/signals">/signals</a></td><td>http · json</td><td>free</td><td>live weather, tfnsw traffic &amp; 60m demand (<a href="${o}/signals/syd">/signals/syd</a>)</td></tr>
+</tbody>
+</table></div>
+<h2>USAGE</h2>
+<pre>curl -s ${o}/                              <span class="dim"># json directory</span>
+curl -s -H 'Accept: text/markdown' ${o}/   <span class="dim"># markdown index</span>
+curl -s ${o}/checks                        <span class="dim"># cpu verifier offer</span>
+curl -s ${o}/syd/places.json               <span class="dim"># 390 sydney places</span>
+curl -s ${o}/wiki/pdb:1M17                 <span class="dim"># sealed bio locus</span>
+curl -s '${o}/index?limit=100'             <span class="dim"># paginated bio index</span></pre>
+<h2>MCP (STREAMABLE HTTP · AUTH=NONE)</h2>
+<div class="row"><a href="${o}/checks/mcp">${o}/checks/mcp</a><a href="${o}/syd/mcp">${o}/syd/mcp</a><a href="${o}/mcp">${o}/mcp</a></div>
+<h2>DISCOVERY</h2>
+<div class="row"><a href="${o}/llms.txt">/llms.txt</a><a href="${o}/bot.txt">/bot.txt</a><a href="${o}/openapi.json">/openapi.json</a><a href="${o}/.well-known/x402">/.well-known/x402</a><a href="${o}/.well-known/mcp.json">/.well-known/mcp.json</a><a href="${o}/.well-known/agent-card.json">/.well-known/agent-card.json</a><a href="${o}/sitemap.xml">/sitemap.xml</a><a href="${o}/robots.txt">/robots.txt</a></div>
+<footer><span>${esc(env.OPERATOR)} · sydney</span><span><a href="https://github.com/wetwareorg">wetwareorg</a> · <a href="${REPO}">wetwarehq</a> · <a href="${X_URL}">@wetwarehq</a></span></footer>
 </body>
 </html>`;
 }
