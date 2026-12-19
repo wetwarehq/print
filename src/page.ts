@@ -25,6 +25,62 @@ p:last-child{clear:both;border-top:1px solid #a2a9b1;padding-top:.5rem;font-size
 const esc = (s: string) =>
   s.replace(/[&<>"']/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[ch]!);
 
+export function rootPage(env: Env): string {
+  const title = "Wetware — Agent-Native Services | getwetware.xyz";
+  const description =
+    "Wetware services at getwetware.xyz: NeurIPS 2026 Sydney poster printing (/print), deterministic CPU verifier (/checks), Sydney city guide (/syd), and live signals (/signals).";
+  return `<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#ffffff">
+<link rel="icon" href="/print/static/icon.png" type="image/png">
+<title>${title}</title>
+<meta name="description" content="${esc(description)}">
+<link rel="canonical" href="${esc(env.ORIGIN)}/">
+<link rel="alternate" type="text/markdown" href="${esc(env.ORIGIN)}/llms.txt">
+<link rel="alternate" type="application/json" href="${esc(env.ORIGIN)}/.well-known/x402">
+<link rel="service-desc" type="application/json" href="${esc(env.ORIGIN)}/.well-known/mcp.json">
+<style>
+${STYLE}.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:1rem;margin:1.2rem 0}
+.card{border:1px solid #a2a9b1;background:#f8f9fa;padding:.9rem 1rem}
+.card h2{border-bottom:0;margin:0 0 .35rem;font-size:1.25rem}
+.card p{margin:.3rem 0;font-size:.95rem}
+.meta{font-size:.82rem;color:#54595d}
+@media (max-width:720px){.grid{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<h1>Wetware <img src="/print/static/butterfly.svg" alt="🦋" width="32" height="32"></h1>
+<p>HTTP and MCP services built in Sydney by ${esc(env.OPERATOR)}.</p>
+<div class="grid">
+<div class="card">
+<h2><a href="${esc(env.ORIGIN)}/print">Print</a></h2>
+<p>NeurIPS 2026 Sydney conference posters (A0/A1 matte, pickup at ICC Sydney). Pay with x402 USDC, card, or PayID.</p>
+<p class="meta"><a href="${esc(env.ORIGIN)}/print">Order</a> · <a href="${esc(env.ORIGIN)}/mcp">MCP</a> · <a href="${esc(env.ORIGIN)}/bot.txt">bot.txt</a></p>
+</div>
+<div class="card">
+<h2><a href="${esc(env.ORIGIN)}/checks">Verifier</a></h2>
+<p>Deterministic CPU verifier for autonomous agents (action gating, artifact verification, receipt binding). Cached hits and refusals are free.</p>
+<p class="meta"><a href="${esc(env.ORIGIN)}/checks">Offer</a> · <a href="${esc(env.ORIGIN)}/checks/bot.txt">bot.txt</a> · <a href="${esc(env.ORIGIN)}/checks/openapi.json">OpenAPI</a></p>
+</div>
+<div class="card">
+<h2><a href="${esc(env.ORIGIN)}/syd">Sydney Guide</a></h2>
+<p>80 curated Sydney venues for NeurIPS visitors and agents, with live busyness and interactive 3D rooms.</p>
+<p class="meta"><a href="${esc(env.ORIGIN)}/syd">Explore</a> · <a href="${esc(env.ORIGIN)}/syd/connect">Connect MCP</a> · <a href="${esc(env.ORIGIN)}/syd/llms.txt">llms.txt</a></p>
+</div>
+<div class="card">
+<h2><a href="${esc(env.ORIGIN)}/signals">Live Signals</a></h2>
+<p>Real-time Sydney weather, Transport for NSW traffic incidents and events, plus 60-minute agentic search demand.</p>
+<p class="meta"><a href="${esc(env.ORIGIN)}/signals">Overview</a> · <a href="${esc(env.ORIGIN)}/signals/syd">Sydney JSON</a></p>
+</div>
+</div>
+<p>Machine discovery: <a href="${esc(env.ORIGIN)}/llms.txt">llms.txt</a> · <a href="${esc(env.ORIGIN)}/openapi.json">openapi.json</a> · <a href="${esc(env.ORIGIN)}/.well-known/x402">.well-known/x402</a> · <a href="${esc(env.ORIGIN)}/.well-known/mcp.json">.well-known/mcp.json</a> · <a href="${REPO}">GitHub</a> · <a href="${X_URL}">@wetwarehq</a></p>
+</body>
+</html>`;
+}
+
 export function docsPage(env: Env): string {
   const base = `${env.ORIGIN}/print`;
   const card = cardOn(env);

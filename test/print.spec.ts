@@ -213,10 +213,68 @@ describe("docs", () => {
 });
 
 describe("crawler discovery", () => {
-  it("serves robots.txt, sitemap.xml, llms.txt and redirects the root", async () => {
-    const root = await call("/");
-    expect(root.status).toBe(302);
-    expect(root.headers.get("location")).toBe(`${ORIGIN}/print`);
+  it("serves root index (HTML/Markdown/JSON), discovery files, and well-known routes without 522 fallthrough", async () => {
+    const rootJsonRes = await call("/");
+    expect(rootJsonRes.status).toBe(200);
+    expect(rootJsonRes.headers.get("content-type")).toMatch(/application\/json/);
+    expect(rootJsonRes.headers.get("vary")).toBe("Accept");
+    expect(rootJsonRes.headers.get("cache-control")).toContain("public");
+    const rootJson = (await rootJsonRes.json()) as any;
+    expect(Object.keys(rootJson.services)).toEqual(["print", "checks", "syd", "signals"]);
+
+    const rootHtmlRes = await call("/", { headers: { Accept: "text/html,application/xhtml+xml" } });
+    expect(rootHtmlRes.status).toBe(200);
+    expect(rootHtmlRes.headers.get("content-type")).toMatch(/text\/html/);
+    const rootHtml = await rootHtmlRes.text();
+    expect(rootHtml).toContain(`${ORIGIN}/print`);
+    expect(rootHtml).toContain(`${ORIGIN}/checks`);
+    expect(rootHtml).toContain(`${ORIGIN}/syd`);
+    expect(rootHtml).toContain(`${ORIGIN}/signals`);
+
+    const rootMdRes = await call("/", { headers: { Accept: "text/markdown" } });
+    expect(rootMdRes.status).toBe(200);
+    expect(rootMdRes.headers.get("content-type")).toMatch(/text\/markdown/);
+    expect(await rootMdRes.text()).toContain(`${ORIGIN}/checks`);
+
+    const glama = await call("/.well-known/glama.json");
+    expect(glama.status).toBe(200);
+    expect(((await glama.json()) as any).maintainers).toEqual(["wetwarehq"]);
+
+    const wkMcp = await call("/.well-known/mcp.json");
+    expect(wkMcp.status).toBe(200);
+    expect(((await wkMcp.json()) as any).servers.map((s: any) => s.url)).toEqual([
+      `${ORIGIN}/checks/mcp`,
+      `${ORIGIN}/mcp`,
+      `${ORIGIN}/syd/mcp`,
+    ]);
+
+    const x402Alias = await call("/.well-known/x402.json");
+    expect(x402Alias.status).toBe(200);
+    expect(((await x402Alias.json()) as any).x402Version).toBe(2);
+
+    const agentAlias = await call("/.well-known/agent.json");
+    expect(agentAlias.status).toBe(301);
+    expect(agentAlias.headers.get("location")).toBe(`${ORIGIN}/.well-known/agent-card.json`);
+
+    const secTxt = await call("/.well-known/security.txt");
+    expect(secTxt.status).toBe(200);
+    expect(await secTxt.text()).toContain(`Canonical: ${ORIGIN}/.well-known/security.txt`);
+
+    const wkUnknown = await call("/.well-known/ai-catalog.json");
+    expect(wkUnknown.status).toBe(404);
+    expect(((await wkUnknown.json()) as any).error).toBe("not_found");
+
+    const printOpenApi = await call("/print/openapi.json");
+    expect(printOpenApi.status).toBe(200);
+    expect(((await printOpenApi.json()) as any).openapi).toBe("3.1.0");
+
+    const staticAsset = await call("/print/static/butterfly.svg");
+    expect(staticAsset.status).toBe(200);
+    expect(staticAsset.headers.get("cache-control")).toContain("max-age=86400");
+
+    const favicon = await call("/favicon.ico");
+    expect([200, 204]).toContain(favicon.status);
+    expect(favicon.headers.get("cache-control")).toContain("max-age=86400");
 
     const robots = await call("/robots.txt");
     expect(robots.status).toBe(200);

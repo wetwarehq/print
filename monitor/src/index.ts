@@ -1,10 +1,9 @@
+import { monitorFetch } from "./http";
 import { heartbeatMessage, orderChanges, type OrderSummary, type Seen } from "./orders";
 import { nextState, type Result, type State } from "./state";
 
-const TIMEOUT_MS = 20_000;
 const PDF = new TextEncoder().encode("%PDF-1.4\n%print-monitor\n%%EOF\n");
-
-const get = (url: string, init: RequestInit = {}) => fetch(url, { ...init, signal: AbortSignal.timeout(TIMEOUT_MS) });
+const get = monitorFetch;
 
 function expect(cond: unknown, msg: string): asserts cond {
   if (!cond) throw new Error(msg);
